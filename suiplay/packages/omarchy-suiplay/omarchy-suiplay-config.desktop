@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=GitHub Settings
+Comment=Sign in with GitHub and keep your settings in a private repository
+Exec=xdg-terminal-exec omarchy-suiplay-config app
+Icon=preferences-system
+Categories=Settings;
+Keywords=github;sign in;backup;restore;
