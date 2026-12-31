@@ -1,0 +1,18 @@
+#!/bin/bash
+
+# Removes what install added to a SuiPlay0X1, over SSH, and nothing else. Every
+# file inside Omarchy goes with it. Run it while the device is in GameOS.
+#
+#   suiplay/install/undo user@device           shows every step
+#   suiplay/install/undo user@device --write   does them
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+
+(($# == 1)) || [[ $# == 2 && $2 == "--write" ]] || die "usage: suiplay/install/undo user@device [--write]"
+connect "$1"
+if (($# == 2)); then
+  on_device undo write
+else
+  on_device undo dry-run
+  say "Nothing was changed. Add --write to do this."
+fi

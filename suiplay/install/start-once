@@ -1,0 +1,13 @@
+#!/bin/bash
+
+# Makes the next start of the SuiPlay0X1 open Omarchy, one time. Every start
+# after that opens GameOS. It does not restart the device.
+#
+#   suiplay/install/start-once user@device            the next start is Omarchy
+#   suiplay/install/start-once user@device --cancel   the next start is GameOS
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+
+(($# == 1)) || [[ $# == 2 && $2 == "--cancel" ]] || die "usage: suiplay/install/start-once user@device [--cancel]"
+connect "$1"
+on_device start-once "${@:2}"

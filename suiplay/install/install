@@ -1,0 +1,51 @@
+#!/bin/bash
+
+# Installs Omarchy beside GameOS on a SuiPlay0X1, over SSH.
+#
+#   suiplay/install/install user@device BUILD BACKUP           shows every step
+#   suiplay/install/install user@device BUILD BACKUP --write   does them
+#
+# BUILD is the folder that build-image made, and BACKUP the one that backup made.
+# GameOS stays first in the boot order, and Omarchy is not started: see
+# start-once. To take it all off again, see undo. The steps are in "device".
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+
+(($# == 3)) || [[ $# == 4 && $4 == "--write" ]] || die "usage: suiplay/install/install user@device BUILD BACKUP [--write]"
+mode=dry-run
+(($# == 3)) || mode=write
+build=$(realpath -m -- "$2")
+backup=$(realpath -m -- "$3")
+preflight=${SUIPLAY_PREFLIGHT:-$repo/docs/proposals/OSPIP001-preflight.md}
+
+say "Checking the build"
+(cd "$build" && sha256sum --quiet -c checksums) || die "the build is damaged. Run build-image again"
+size() { sed -n "s/^$1=//p" "$build/build-info"; }
+
+say "Checking the backup"
+grep -q '^checked=' "$backup/record" 2>/dev/null || die "$backup is not a finished and checked backup"
+
+if [[ $mode == "write" ]]; then
+  (cd "$backup" && sha256sum --quiet -c checksums) || die "the backup is damaged. Make a new one"
+  # "Recommended" items are the owner's choice.
+  open=$(grep '^- \[ \]' "$preflight" | grep -v '^- \[ \] Recommended') || true
+  [[ -z $open ]] || die "these pre-flight items are not done yet:"$'\n'"$open"
+fi
+
+connect "$1"
+grep -qx "root_uuid=$root_uuid" "$backup/record" && grep -qx "efi_uuid=$efi_uuid" "$backup/record" ||
+  die "the backup is of another device"
+
+if [[ $mode == "write" ]]; then
+  trap 'code=$?; ((code == 0)) || say "Not finished. GameOS still starts by default. To remove what was added, run undo."; rm -rf "$sockets"' EXIT
+fi
+on_device prepare "$mode" "$(size system_bytes)" "$(size efi_bytes)"
+if [[ $mode == "write" ]]; then
+  dd if="$build/system.tar.zst" bs=4M status=progress | send_to_device system write
+  tar -c -C "$build/efi" . | send_to_device boot write
+  say "Took $((SECONDS / 60)) minutes. To start Omarchy once: suiplay/install/start-once $1"
+else
+  on_device system dry-run
+  on_device boot dry-run
+  say "Nothing was changed. Add --write to do this."
+fi

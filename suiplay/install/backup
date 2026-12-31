@@ -1,0 +1,70 @@
+#!/bin/bash
+
+# Copies GameOS from a SuiPlay0X1 to this computer over SSH, and reads the copy
+# back to check it.
+#
+#   suiplay/install/backup user@device FOLDER [--with-games]
+#   suiplay/install/backup --check FOLDER
+#
+# FOLDER has to be new or empty. It gets an archive and a list of checksums for
+# each of: the system, the user data, /boot and the EFI partition. Games that
+# Steam can download again are left out without --with-games. Saved games are in.
+#
+# The copy holds everything on the device, such as sign-ins and the wallet's
+# files. Keep it on an encrypted drive, and do not share it.
+#
+# On the device this only makes two read-only snapshots, and removes them.
+
+source "$(dirname -- "${BASH_SOURCE[0]}")/common"
+
+parts=(efi boot root home)
+
+# Unpacks each archive and compares every file with the checksum that the device
+# worked out. Needs room for the largest archive, unpacked. "unshare -r" gives
+# access to files that only root could read, without being root.
+check() {
+  local part scratch="$folder/restore-check"
+  sed -i '/^checked=/d' "$folder/record"
+  say "Checking the archives"
+  (cd "$folder" && sha256sum --quiet -c checksums) || die "an archive has changed since it was made"
+  for part in "${parts[@]}"; do
+    say "Reading back $part: $(wc -l <"$folder/$part.sha256") files"
+    mkdir "$scratch"
+    if ! unshare -r bash -c '
+      set -euo pipefail
+      zstd -dc "$1.tar.zst" | tar -x -C "$2" --no-same-owner --delay-directory-restore
+      cd "$2" && [[ ! -s $1.sha256 ]] || sha256sum --quiet -c "$1.sha256"' check "$folder/$part" "$scratch"; then
+      unshare -r rm -rf "$scratch"
+      die "$part does not match the device. Do not use this backup"
+    fi
+    unshare -r rm -rf "$scratch"
+  done
+  echo "checked=$(date -u +%Y-%m-%dT%H:%MZ)" >>"$folder/record"
+  say "The backup is complete, and every file was read back."
+}
+
+if [[ $# == 2 && $1 == "--check" ]]; then
+  folder=$(realpath -e -- "$2")
+  [[ -f $folder/record ]] || die "$folder is not a finished backup"
+  check
+  exit
+fi
+
+(($# == 2)) || [[ $# == 3 && $3 == "--with-games" ]] || die "usage: suiplay/install/backup user@device FOLDER [--with-games], or backup --check FOLDER"
+games=without-games
+(($# == 2)) || games=with-games
+folder=$(private_folder "$2")
+umask 077
+
+connect "$1"
+trap 'on_device backup-end || say "The snapshots omarchy-suiplay-backup-root and -home are still on the device. Run backup again to remove them."; rm -rf "$sockets"' EXIT
+on_device backup-start
+on_device backup-layout >"$folder/layout.txt"
+for part in "${parts[@]}"; do
+  say "Copying $part"
+  on_device backup-files "$part" "$games" | dd of="$folder/$part.tar.zst" bs=4M iflag=fullblock status=progress
+  on_device backup-sums "$part" "$games" >"$folder/$part.sha256"
+done
+(cd "$folder" && sha256sum layout.txt ./*.tar.zst ./*.sha256 >checksums)
+printf 'root_uuid=%s\nefi_uuid=%s\ngames=%s\n' "$root_uuid" "$efi_uuid" "$games" >"$folder/record"
+check

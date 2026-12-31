@@ -1,0 +1,459 @@
+#!/bin/bash
+
+# The part of install, start-once, undo and backup that runs on the SuiPlay0X1,
+# as root, on GameOS. Those commands send it over SSH. It is not run by hand.
+#
+#   device facts
+#   device prepare|system|boot MODE ...     install
+#   device start-once [--cancel]
+#   device undo MODE
+#   device backup-start|backup-files|backup-sums|backup-layout|backup-end ...
+#
+# MODE is "dry-run" or "write". A dry run looks at everything, prints each
+# command it would run and changes nothing.
+#
+# It runs in a mount namespace of its own, so everything it mounts is gone when
+# it ends, however it ends.
+#
+# What it may change, and nothing else:
+#   - the top-level btrfs subvolumes @, @home and @log
+#   - on the EFI partition: limine.conf, EFI/limine, EFI/Linux/omarchy_* and a
+#     folder named after Omarchy's machine ID
+#   - one boot entry that starts \EFI\limine\limine_x64.efi, and BootNext
+#   - its own two read-only snapshots, during a backup
+
+set -euo pipefail
+export LC_ALL=C
+
+dmi=${OMARCHY_DMI_PATH:-/sys/class/dmi/id}
+power=${SUIPLAY_POWER_PATH:-/sys/class/power_supply}
+sysroot=${SUIPLAY_SYSROOT:-/sysroot}
+boot=${SUIPLAY_BOOT:-/boot}
+work=${SUIPLAY_WORK:-/run/omarchy-suiplay}
+
+top=$work/top
+efi=$work/efi
+new=$work/new
+record=var/lib/omarchy-suiplay/install
+loader='\EFI\limine\limine_x64.efi'
+# Not plain "Omarchy": one of Omarchy's migrations deletes entries of that name.
+label="Omarchy SuiPlay"
+snapshots=(omarchy-suiplay-backup-root omarchy-suiplay-backup-home)
+mode=write
+access=ro
+
+say() { echo "$*" >&2; }
+die() { echo "STOPPED: $*" >&2; exit 1; }
+
+# Every change goes through here.
+run() {
+  if [[ $mode == "write" ]]; then
+    say "  + $*"
+    "$@"
+  else
+    say "  would run: $*"
+  fi
+}
+
+is_subvolume() { [[ -d $1 && ! -L $1 && $(stat -c %i "$1") == 256 ]]; }
+
+# ------------------------------------------------------------------ the checks
+
+check_device() {
+  [[ $(cat "$dmi/sys_vendor" 2>/dev/null) == "Mysten Labs, Inc." && $(cat "$dmi/product_name" 2>/dev/null) == "SuiPlay0X1" ]] ||
+    die "this is not a SuiPlay0X1"
+  local tool
+  for tool in btrfs efibootmgr tar zstd findmnt lsblk blkid sfdisk sha256sum; do
+    command -v "$tool" >/dev/null || die "GameOS has no '$tool' command, which this needs"
+  done
+}
+
+check_power() {
+  local supply mains=0 charge=0
+  for supply in "$power"/*; do
+    case $(cat "$supply/type" 2>/dev/null) in
+    Mains) if [[ $(cat "$supply/online") == 1 ]]; then mains=1; fi ;;
+    Battery) if [[ -r $supply/capacity ]]; then charge=$(<"$supply/capacity"); fi ;;
+    esac
+  done
+  ((mains)) || die "the device is on battery. Connect the charger"
+  ((charge >= 80)) || die "the battery is at $charge percent. Let it charge to 80 percent first"
+}
+
+# Sets drive, root_device, root_uuid, efi_device, efi_part, efi_uuid, efi_partuuid.
+find_drive() {
+  local place type name fstype parttype found=()
+  root_device=""
+  # GameOS keeps its real root at /sysroot, and shows a read-only view at /.
+  for place in "$sysroot" /; do
+    read -r root_device type < <(findmnt -nro SOURCE,FSTYPE --mountpoint "$place") || continue
+    [[ $type == "btrfs" ]] && break
+    root_device=""
+  done
+  [[ -n $root_device ]] || die "GameOS's btrfs partition was not found"
+  [[ $root_device != *"[/@"* ]] || die "Omarchy is running. Start GameOS first"
+  root_device=${root_device%%\[*}
+  root_uuid=$(blkid -s UUID -o value "$root_device")
+  drive=$(lsblk -ndo PKNAME "$root_device")
+  [[ -n $drive && -n $root_uuid ]] || die "the drive behind $root_device was not found"
+
+  drive=/dev/$drive
+  while read -r name fstype parttype; do
+    [[ $parttype == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" && $fstype == "vfat" ]] && found+=("$name")
+  done < <(lsblk -nrpo NAME,FSTYPE,PARTTYPE "$drive")
+  ((${#found[@]} == 1)) || die "expected one EFI partition on $drive, found ${#found[@]}"
+  efi_device=${found[0]}
+  efi_part=$(lsblk -ndo PARTN "$efi_device")
+  efi_uuid=$(blkid -s UUID -o value "$efi_device")
+  efi_partuuid=$(blkid -s PARTUUID -o value "$efi_device")
+  [[ -n $efi_part && -n $efi_uuid && -n $efi_partuuid ]] || die "the EFI partition could not be read"
+}
+
+open_drive() {
+  mkdir -p "$top" "$efi" "$new"
+  mount -t btrfs -o subvolid=5,noatime "$root_device" "$top"
+  if [[ $access == "ro" && -z $(findmnt -nro TARGET -S "$efi_device") ]]; then
+    mount -t vfat -o ro,umask=0077 "$efi_device" "$efi"
+  else
+    mount -t vfat -o umask=0077 "$efi_device" "$efi"
+  fi
+  if [[ $access == "ro" ]]; then
+    mount -o remount,bind,ro "$top"
+    mount -o remount,bind,ro "$efi"
+  fi
+  is_subvolume "$top/root" && is_subvolume "$top/home" || die "this drive does not have GameOS's layout (root and home)"
+  [[ -d $efi/EFI/fedora ]] || die "GameOS's boot folder (EFI/fedora) was not found"
+}
+
+boot_order() { efibootmgr | sed -n 's/^BootOrder: *//p'; }
+boot_next() { efibootmgr | sed -n 's/^BootNext: *//p'; }
+
+# The numbers of the boot entries that start file $1 from this EFI partition.
+entries_for() {
+  efibootmgr -v | PART=$efi_partuuid FILE=$1 awk '
+    /^Boot[0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f][0-9A-Fa-f]/ {
+      line = tolower($0)
+      if (index(line, tolower(ENVIRON["PART"])) && index(line, tolower(ENVIRON["FILE"]))) print toupper(substr($0, 5, 4))
+    }'
+}
+
+# Whether boot entry $1 starts GameOS.
+is_gameos() { entries_for '\EFI\fedora\' | grep -x "${1:-none}" >/dev/null; }
+
+# GameOS must be the running system, and the first in the boot order $1.
+check_gameos_first() {
+  is_gameos "$(efibootmgr | sed -n 's/^BootCurrent: *//p')" || die "the device was not started from GameOS's own boot entry"
+  is_gameos "${1%%,*}" || die "GameOS is not first in the boot order"
+}
+
+# Everything on the EFI partition that is not Omarchy's, with checksums.
+gameos_efi_files() {
+  (cd "$efi" && find . -type f \
+    ! -path './limine.conf*' ! -path './EFI/limine/*' ! -path './EFI/Linux/omarchy_*' ! -path "./${1:-none}/*" \
+    -exec sha256sum {} + | sort -k 2)
+}
+
+free_bytes() { df --output=avail -B1 "$1" | tail -n 1; }
+
+# --------------------------------------------------------------------- install
+
+check_nothing_installed() {
+  local name
+  for name in @ @home @log; do
+    [[ ! -e $top/$name ]] || die "the subvolume $name already exists. Run undo first"
+  done
+  for name in limine.conf EFI/limine; do
+    [[ ! -e $efi/$name ]] || die "$name already exists on the EFI partition. Run undo first"
+  done
+  [[ -z $(find "$efi/EFI" -ipath '*/linux/omarchy_*' -print -quit) ]] || die "an Omarchy kernel is already on the EFI partition. Run undo first"
+  [[ -z $(entries_for "$loader") ]] || die "a boot entry for Omarchy already exists. Run undo first"
+}
+
+# prepare MODE SYSTEM_BYTES EFI_BYTES
+prepare() {
+  say "Checking the device"
+  check_power
+  check_gameos_first "$(boot_order)"
+  check_nothing_installed
+  (($(free_bytes "$top") > $1 + 100 * 1024 ** 3)) || die "less than 100G would be left free on the drive"
+  # Room for one more kernel, because an update writes the new one first.
+  (($(free_bytes "$efi") > 2 * $2)) || die "the EFI partition does not have enough free space"
+
+  say "Creating Omarchy's subvolumes beside GameOS's root and home"
+  run btrfs subvolume create "$top/@"
+  # Marks the subvolumes as ours before anything else happens. Undo needs it.
+  run mkdir -p "$top/@/${record%/*}"
+  run touch "$top/@/$record"
+  run btrfs subvolume create "$top/@home"
+  run btrfs subvolume create "$top/@log"
+}
+
+# system MODE, with the zstd archive of the system on standard input
+system() {
+  say "Copying the system"
+  if [[ $mode == "write" ]]; then
+    [[ -e $top/@/$record && $(find "$top/@home" "$top/@log" -mindepth 1 -print -quit) == "" ]] || die "Omarchy's subvolumes are not empty"
+  fi
+  run mount -t btrfs -o subvol=@,compress=zstd:1,noatime "$root_device" "$new"
+  run mkdir -p "$new/home" "$new/var/log"
+  run mount -t btrfs -o subvol=@home "$root_device" "$new/home"
+  run mount -t btrfs -o subvol=@log "$root_device" "$new/var/log"
+  if [[ $mode == "write" ]]; then
+    say "  + zstd -dc | tar -x -C $new"
+    zstd -dc | tar -x -C "$new" --numeric-owner --acls --xattrs --xattrs-include='*'
+  else
+    say "  would run: zstd -dc | tar -x -C $new"
+  fi
+  # Snapper's folder. The build could not make it, because it has no btrfs.
+  run btrfs subvolume create "$new/.snapshots"
+  run chmod 750 "$new/.snapshots"
+  run sed -i "s/@ROOT_UUID@/$root_uuid/; s/@EFI_UUID@/$efi_uuid/" "$new/etc/fstab" "$new/etc/default/limine" "$new/etc/kernel/cmdline"
+  run sync -f "$new"
+}
+
+# boot MODE, with a tar of the EFI files on standard input
+boot() {
+  local before order entry file files=(limine.conf EFI/limine/limine_x64.efi EFI/Linux/omarchy_linux-omarchy.efi)
+  order=$(boot_order)
+  check_gameos_first "$order"
+  [[ -z $(entries_for "$loader") ]] || die "a boot entry for Omarchy already exists"
+  before=$(gameos_efi_files)
+
+  say "Adding the boot loader to the EFI partition"
+  if [[ $mode == "write" ]]; then
+    [[ -e $top/@/$record && -e $top/@/etc/fstab ]] || die "the system has not been copied"
+    mkdir "$work/files"
+    tar -x -C "$work/files" --no-same-owner
+    sed -i "s/@ROOT_UUID@/$root_uuid/" "$work/files/limine.conf"
+    for file in "${files[@]}"; do
+      [[ -s $work/files/$file ]] || die "the build has no $file"
+    done
+  fi
+  if [[ ! -d $efi/EFI/Linux ]]; then
+    run mkdir "$efi/EFI/Linux"
+    [[ $mode != "write" ]] || echo "efi_linux=created" >>"$top/@/$record"
+  fi
+  run mkdir "$efi/EFI/limine"
+  for file in "${files[@]}"; do
+    [[ ! -e $efi/$file ]] || die "$file already exists on the EFI partition"
+    run cp "$work/files/$file" "$efi/$file"
+  done
+  run sync -f "$efi"
+  if [[ $mode == "write" ]]; then
+    for file in "${files[@]}"; do
+      cmp "$work/files/$file" "$efi/$file" || die "$file was not written correctly. GameOS still starts. Run undo"
+    done
+  fi
+  [[ $(gameos_efi_files) == "$before" ]] || die "a GameOS file on the EFI partition changed. Do not restart. Compare it with the backup"
+
+  say "Adding the boot entry behind GameOS"
+  # --create-only leaves the boot order alone, so GameOS is first at every moment.
+  run efibootmgr --quiet --create-only --disk "$drive" --part "$efi_part" --label "$label" --loader "$loader"
+  if [[ $mode == "write" ]]; then
+    entry=$(entries_for "$loader")
+    [[ $entry =~ ^[0-9A-F]{4}$ ]] || die "the boot entry was not created. GameOS still starts. Run undo"
+  else
+    entry=NEW
+  fi
+  run efibootmgr --quiet --bootorder "$order,$entry"
+  if [[ $mode == "write" ]]; then
+    if [[ $(boot_order) != "$order,$entry" ]]; then
+      say "The firmware did not keep the boot order. Putting the old one back."
+      efibootmgr --quiet --delete-bootnum --bootnum "$entry" || true
+      efibootmgr --quiet --bootorder "$order" || true
+      check_gameos_first "$(boot_order)"
+      die "Omarchy has no boot entry. GameOS is still first. Run undo"
+    fi
+    check_gameos_first "$(boot_order)"
+    say "Installed. GameOS is first in the boot order and still starts by default."
+  fi
+}
+
+# ------------------------------------------------------------------ start once
+
+start_once() {
+  local entry
+  entry=$(entries_for "$loader")
+  [[ $entry =~ ^[0-9A-F]{4}$ ]] || die "Omarchy has no boot entry of its own. Run install first"
+  if [[ ${1:-} == "--cancel" ]]; then
+    [[ $(boot_next) != "$entry" ]] || run efibootmgr --quiet --delete-bootnext
+    [[ $(boot_next) != "$entry" ]] || die "the next start is still set to Omarchy"
+    say "The next start opens GameOS."
+    return
+  fi
+  check_gameos_first "$(boot_order)"
+  [[ -e $top/@/$record && -s $efi/limine.conf && -s $efi/EFI/limine/limine_x64.efi ]] || die "the install is not complete"
+  ! grep -q '@ROOT_UUID@' "$efi/limine.conf" || die "the install is not complete"
+  run efibootmgr --quiet --bootnext "$entry"
+  [[ $(boot_next) == "$entry" ]] || die "the firmware did not keep the setting. Nothing changed"
+  check_gameos_first "$(boot_order)"
+  say "The next start opens Omarchy, once. Every start after that opens GameOS."
+}
+
+# ------------------------------------------------------------------------ undo
+
+delete_subvolume() {
+  local list inner
+  # With the snapshots and other subvolumes inside it, deepest first.
+  mapfile -d '' list < <(find "$1" -depth -type d -inum 256 -print0)
+  for inner in "${list[@]}"; do
+    run btrfs subvolume delete "$inner"
+  done
+}
+
+undo() {
+  local entries before expected machine_id="" name
+  if [[ ! -e $top/@ ]]; then
+    [[ -z $(entries_for "$loader") && ! -e $efi/limine.conf && ! -e $efi/EFI/limine && ! -e $top/@home && ! -e $top/@log ]] ||
+      die "parts of an Omarchy are here, but not the record this install leaves. Nothing was removed"
+    say "Nothing to undo."
+    return
+  fi
+  is_subvolume "$top/@" && [[ -e $top/@/$record ]] || die "the subvolume @ was not made by this install. Nothing was removed"
+  [[ ! -s $top/@/etc/machine-id ]] || machine_id=$(<"$top/@/etc/machine-id")
+  [[ $machine_id =~ ^[0-9a-f]{32}$ ]] || machine_id=""
+  before=$(gameos_efi_files "$machine_id")
+  # What the boot order is without Omarchy. It has to start with GameOS, also
+  # when Omarchy was first until now.
+  mapfile -t entries < <(entries_for "$loader")
+  expected=$(boot_order | tr ',' '\n' | grep -vxF "$(printf '%s\n' "${entries[@]:-none}")" | paste -sd,) || true
+  check_gameos_first "$expected"
+
+  say "Removing Omarchy's boot entry"
+  for name in "${entries[@]}"; do
+    [[ $(boot_next) != "$name" ]] || run efibootmgr --quiet --delete-bootnext
+    run efibootmgr --quiet --delete-bootnum --bootnum "$name"
+  done
+  if [[ $mode == "write" ]]; then
+    [[ $(boot_order) == "$expected" ]] || run efibootmgr --quiet --bootorder "$expected"
+    check_gameos_first "$(boot_order)"
+  fi
+
+  say "Removing Omarchy's files from the EFI partition"
+  for name in limine.conf limine.conf.old EFI/limine ${machine_id:+"$machine_id"}; do
+    [[ ! -e $efi/$name ]] || run rm -r "$efi/$name"
+  done
+  for name in "$efi"/EFI/Linux/omarchy_*; do
+    [[ ! -e $name ]] || run rm "$name"
+  done
+  if grep -qx 'efi_linux=created' "$top/@/$record" && [[ -d $efi/EFI/Linux ]]; then
+    run rmdir --ignore-fail-on-non-empty "$efi/EFI/Linux"
+  fi
+  run sync -f "$efi"
+  [[ $(gameos_efi_files "$machine_id") == "$before" ]] || die "a GameOS file on the EFI partition changed. Do not restart. Compare it with the backup"
+
+  say "Removing Omarchy's subvolumes, with everything in them"
+  # @ goes last. It holds the record, so an interrupted undo can run again.
+  for name in @home @log @; do
+    if is_subvolume "$top/$name"; then
+      delete_subvolume "$top/$name"
+    fi
+  done
+  run sync -f "$top"
+  if [[ $mode == "write" ]]; then
+    say "Removed. GameOS is as it was before the install."
+    # Restoring a snapshot in Omarchy keeps the replaced system under a new name.
+    for name in "$top"/@*; do
+      [[ ! -e $name ]] || say "Left alone, because the install did not make it: ${name##*/}"
+    done
+  fi
+}
+
+# ---------------------------------------------------------------------- backup
+
+backup_end() {
+  local name
+  for name in "${snapshots[@]}"; do
+    if is_subvolume "$top/$name"; then
+      run btrfs subvolume delete "$top/$name"
+    fi
+  done
+}
+
+backup_start() {
+  local name inner
+  check_power
+  backup_end
+  for name in root home; do
+    run btrfs subvolume snapshot -r "$top/$name" "$top/omarchy-suiplay-backup-$name"
+    while IFS= read -r -d '' inner; do
+      say "Not in the backup, because it is a subvolume of its own: ${inner#"$top/"}"
+    done < <(find "$top/$name" -mindepth 1 -type d -inum 256 -print0)
+  done
+}
+
+# Goes to the folder of part $1, and lists what the backup has from it.
+backup_list() {
+  local skip=()
+  if [[ $2 == "without-games" ]]; then
+    # Only what Steam downloads again. Saved games stay in the backup.
+    skip=('(' -path '*/steamapps/common' -o -path '*/steamapps/shadercache' -o -path '*/steamapps/downloading' ')' -prune -o)
+  fi
+  case $1 in
+  root | home) cd "$top/omarchy-suiplay-backup-$1" ;;
+  boot) cd "$boot" ;;
+  efi) cd "$efi" ;;
+  *) die "unknown part: $1" ;;
+  esac
+  find . -xdev "${skip[@]}" "${@:3}" -print0
+}
+
+backup_files() {
+  backup_list "$@" >"$work/list"
+  tar -c --null --no-recursion --numeric-owner --acls --xattrs --xattrs-include='*' --sparse -T "$work/list" | zstd -T0 -3 -q
+}
+
+backup_sums() {
+  backup_list "$@" -type f >"$work/list"
+  xargs -0 -r -n 200 -P 4 sha256sum <"$work/list"
+}
+
+backup_layout() {
+  echo "sys_vendor=$(<"$dmi/sys_vendor")"
+  echo "root_uuid=$root_uuid"
+  echo "efi_uuid=$efi_uuid"
+  printf '\n# Partition table\n' && sfdisk -d "$drive"
+  printf '\n# Filesystems\n' && lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID,PARTUUID "$drive"
+  printf '\n# Boot entries\n' && efibootmgr -v
+  printf '\n# System\n' && cat /etc/os-release /etc/fstab
+  printf '\n# Subvolumes\n' && btrfs subvolume list "$top"
+}
+
+# ------------------------------------------------------------------------ main
+
+main() {
+  local action=$1
+  shift
+  case $action in
+  prepare | system | boot | undo)
+    mode=$1
+    shift
+    [[ $mode == "write" || $mode == "dry-run" ]] || die "unknown mode: $mode"
+    [[ $mode != "write" ]] || access=rw
+    ;;
+  backup-start | backup-end) access=rw ;;
+  esac
+  check_device
+  find_drive
+  if [[ $action == "facts" ]]; then
+    printf 'root_uuid=%s\nefi_uuid=%s\n' "$root_uuid" "$efi_uuid"
+    return
+  fi
+  open_drive
+  trap 'rm -rf "$work/files" "$work/list"' EXIT
+  case $action in
+  prepare) prepare "$@" ;;
+  system) system ;;
+  boot) boot ;;
+  start-once) start_once "$@" ;;
+  undo) undo ;;
+  backup-start) backup_start ;;
+  backup-files) backup_files "$@" ;;
+  backup-sums) backup_sums "$@" ;;
+  backup-layout) backup_layout ;;
+  backup-end) backup_end ;;
+  *) die "unknown action: $action" ;;
+  esac
+}
+
+main "$@"

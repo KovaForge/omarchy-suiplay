@@ -1,0 +1,53 @@
+# Sourced by install, start-once, undo and backup.
+
+set -euo pipefail
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+repo=$(cd -- "$here/../.." && pwd)
+
+say() { echo "$*" >&2; }
+die() { echo "STOPPED: $*" >&2; exit 1; }
+
+# Asks for the password that sudo needs on the device. It is kept in this
+# process only, and sent over the SSH connection each time.
+connect() {
+  target=$1
+  password=""
+  [[ $target == ?*@?* ]] || die "say which device, as user@address"
+  sockets=$(mktemp -d)
+  trap 'ssh -o ControlPath="$sockets/%C" -O exit "$target" 2>/dev/null || true; rm -rf "$sockets"' EXIT
+  ssh "${ssh_options[@]}" -o ControlPath="$sockets/%C" "$target" true || die "no SSH connection to $target"
+  if ! ssh "${ssh_options[@]}" -o ControlPath="$sockets/%C" "$target" sudo -k -n true 2>/dev/null </dev/null; then
+    read -rsp "Password for sudo on the SuiPlay: " password || die "no password"
+    say
+    [[ -n $password ]] || die "no password"
+  fi
+  # A wrong password shows here, before anything else happens.
+  facts=$(on_device facts) || die "the device did not pass the checks"
+  root_uuid=$(sed -n 's/^root_uuid=//p' <<<"$facts")
+  efi_uuid=$(sed -n 's/^efi_uuid=//p' <<<"$facts")
+  [[ -n $root_uuid && -n $efi_uuid ]] || die "the device did not answer as expected"
+}
+ssh_options=(-o ControlMaster=auto -o ControlPersist=60 -o ServerAliveInterval=15)
+
+# Runs an action of the device script as root on the device, awake for as long as
+# it takes, and with mounts that nothing else on it sees.
+#   on_device ACTION [ARGUMENT...]
+#   send_to_device ACTION [ARGUMENT...]   with this command's standard input
+on_device() { send_to_device "$@" </dev/null; }
+send_to_device() {
+  local command="sudo -k -S -p '' systemd-inhibit --what=sleep:idle:handle-power-key --who=Omarchy --why=Install"
+  command+=" unshare --mount --propagation private bash -c 'source <(echo $(base64 -w 0 "$here/device") | base64 -d)' device"
+  command+=$(printf ' %q' "$@")
+  { [[ -z $password ]] || printf '%s\n' "$password"; cat; } | ssh "${ssh_options[@]}" -o ControlPath="$sockets/%C" "$target" "$command"
+}
+
+# A place for private files: a new or empty folder, not in this public repository.
+private_folder() {
+  local folder
+  folder=$(realpath -m -- "$1")
+  [[ $folder/ != "$repo"/* ]] || die "$folder is inside this public repository. Keep it somewhere else"
+  [[ ! -e $folder || -z $(ls -A "$folder") ]] || die "$folder is not empty"
+  (umask 077 && mkdir -p "$folder")
+  echo "$folder"
+}

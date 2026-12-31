@@ -1,0 +1,470 @@
+#!/bin/bash
+
+# Runs the backup, install, start-once and undo commands against a copy of
+# GameOS's drive layout, and checks that nothing of GameOS changes. No device is
+# needed, and no real drive, EFI partition or boot entry is touched.
+#
+#   suiplay/install/test                     without root, on folders
+#   sudo suiplay/install/test --disk-image   on a disk image with real partitions
+#
+# The first needs podman, and a btrfs folder: $SUIPLAY_TEST_DIR or ~/.cache. It
+# stands in for the partitions. The second is the full test, and runs in CI.
+# In both, SSH, sudo and the firmware's boot entries are stand-ins.
+
+set -euo pipefail
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+disk_image=0
+if [[ ${1:-} == "--disk-image" ]]; then
+  disk_image=1
+  ((EUID == 0)) || { echo "The disk image needs root." >&2; exit 1; }
+elif ((EUID != 0)); then
+  # Root over a range of your own account's IDs. It can do nothing you cannot.
+  exec podman unshare "$here/test" "$@"
+fi
+
+tmp=$(mktemp -d -p "${SUIPLAY_TEST_DIR:-$HOME/.cache}" suiplay-test.XXXXXX)
+loop=""
+clean_up() {
+  if ((disk_image)); then
+    umount "$tmp"/{top,efi,boot,sysroot} 2>/dev/null || true
+    [[ -z $loop ]] || losetup -d "$loop"
+  else
+    find "$tmp" -type d -inum 256 -exec btrfs property set {} ro false ';' 2>/dev/null || true
+  fi
+  rm -rf "$tmp"
+}
+trap clean_up EXIT
+
+pass() { echo "ok: $*"; }
+fail() {
+  echo "FAILED: $*" >&2
+  [[ ! -s $tmp/log ]] || sed 's/^/    /' "$tmp/log" >&2
+  exit 1
+}
+
+# ------------------------------------------------------------------ GameOS's drive
+
+efi=$tmp/efi top=$tmp/top boot=$tmp/boot
+mkdir -p "$efi" "$top" "$boot" "$tmp"/{sysroot,bin,dmi,power/AC,power/BAT,run}
+
+if ((disk_image)); then
+  truncate -s 160G "$tmp/disk"
+  sfdisk -q "$tmp/disk" <<'TABLE'
+label: gpt
+size=600M, type=C12A7328-F81F-11D2-BA4B-00A0C93EC93B
+size=1G, type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+type=0FC63DAF-8483-4772-8E79-3D69D8477DE4
+TABLE
+  loop=$(losetup -fP --show "$tmp/disk")
+  mkfs.vfat -F 32 "${loop}p1" >/dev/null
+  mkfs.ext4 -q "${loop}p2"
+  mkfs.btrfs -q "${loop}p3"
+  udevadm settle
+  mount "${loop}p1" "$efi"
+  mount "${loop}p2" "$boot"
+  mount -o subvolid=5 "${loop}p3" "$top"
+  part_uuid=$(blkid -s PARTUUID -o value "${loop}p1")
+  root_uuid=$(blkid -s UUID -o value "${loop}p3")
+else
+  [[ $(stat -f -c %T "$tmp") == "btrfs" ]] || fail "$tmp is not on btrfs. Set SUIPLAY_TEST_DIR to a folder that is"
+  part_uuid=11111111-2222-3333-4444-555555555555
+  root_uuid=66666666-7777-8888-9999-000000000000
+fi
+
+btrfs -q subvolume create "$top/root"
+btrfs -q subvolume create "$top/home"
+btrfs -q subvolume create "$top/root/var-lib-machines"
+mkdir -p "$top/root/etc" "$top/home/gamer/Steam/steamapps/"{common/Game,compatdata/1} "$efi/EFI/"{fedora,BOOT} "$boot/loader/entries"
+echo "gameos" >"$top/root/etc/os-release"
+echo "secret" >"$top/root/etc/shadow" && chmod 000 "$top/root/etc/shadow"
+ln -s os-release "$top/root/etc/release"
+echo "saved game" >"$top/home/gamer/Steam/steamapps/compatdata/1/save"
+echo "strange name" >"$top/home/gamer/with 'quotes' and \\"$'\n'"a line break"
+echo "game data" >"$top/home/gamer/Steam/steamapps/common/Game/data"
+chown -R 1000:1000 "$top/home/gamer"
+for file in EFI/fedora/shimx64.efi EFI/fedora/grubx64.efi EFI/fedora/grub.cfg EFI/BOOT/BOOTX64.EFI EFI/BOOT/fbx64.efi; do
+  echo "GameOS $file" >"$efi/$file"
+done
+echo "GameOS kernel" >"$boot/vmlinuz"
+echo "GameOS entry" >"$boot/loader/entries/ostree-1.conf"
+((disk_image == 0)) || mount -o subvol=root "${loop}p3" "$tmp/sysroot"
+
+echo "Mysten Labs, Inc." >"$tmp/dmi/sys_vendor"
+echo "SuiPlay0X1" >"$tmp/dmi/product_name"
+echo Mains >"$tmp/power/AC/type" && echo 1 >"$tmp/power/AC/online"
+echo Battery >"$tmp/power/BAT/type" && echo 95 >"$tmp/power/BAT/capacity"
+
+# --------------------------------------------------------------------- stand-ins
+
+# Boot entries as the device has them. Entries are "number|name|partition|file".
+mkdir "$tmp/nvram"
+printf '%s\n' "0000|Windows Boot Manager||" "0001|UEFI: CD||" "0003|Fedora|$part_uuid|\\EFI\\fedora\\shimx64.efi" >"$tmp/nvram/entries"
+echo 0003,0000,0001 >"$tmp/nvram/order"
+echo 0003 >"$tmp/nvram/current"
+: >"$tmp/nvram/next"
+
+stub() { cat >"$tmp/bin/$1" && chmod +x "$tmp/bin/$1"; }
+
+stub efibootmgr <<'STUB'
+#!/bin/bash
+set -euo pipefail
+cd "$FAKE/nvram"
+action=show number="" loader="" label="" part=""
+while (($#)); do
+  case $1 in
+  --quiet | -v) ;;
+  --create-only | --delete-bootnum | --delete-bootnext) action=${1#--} ;;
+  --bootorder | --bootnext) action=${1#--} number=$2; shift ;;
+  --bootnum) number=$2; shift ;;
+  --disk) [[ $2 == "$FAKE_DRIVE" ]]; shift ;;
+  --part) part=$2; shift ;;
+  --label) label=$2; shift ;;
+  --loader) loader=$2; shift ;;
+  *) echo "stand-in efibootmgr: $1?" >&2; exit 9 ;;
+  esac
+  shift
+done
+case $action in
+show)
+  echo "BootCurrent: $(<current)"
+  [[ ! -s next ]] || echo "BootNext: $(<next)"
+  echo "Timeout: 1 seconds"
+  echo "BootOrder: $(<order)"
+  while IFS='|' read -r number label part file; do
+    if [[ -n $part ]]; then
+      printf 'Boot%s* %s\tHD(1,GPT,%s,0x800,0x12c000)/%s\n' "$number" "$label" "$part" "$file"
+    else
+      printf 'Boot%s* %s\tVenHw(99e275e7)\n' "$number" "$label"
+    fi
+  done <entries
+  exit
+  ;;
+create-only)
+  [[ $part == 1 ]]
+  printf '%s\n' "0002|$label|$FAKE_PART_UUID|$loader" >>entries
+  # A firmware that puts new entries first by itself.
+  [[ ${FAKE_FIRMWARE:-} != "new-first" ]] || echo "0002,$(<order)" >order
+  ;;
+bootorder) [[ ${FAKE_FIRMWARE:-} == "new-first" && $number == *0002* ]] || echo "$number" >order ;;
+bootnext) [[ ${FAKE_FIRMWARE:-} == "no-next" ]] || echo "$number" >next ;;
+delete-bootnext) : >next ;;
+delete-bootnum)
+  sed -i "/^$number|/d" entries
+  tr ',' '\n' <order | grep -vx "$number" | paste -sd, >order.new
+  mv order.new order
+  ;;
+esac
+STUB
+
+stub ssh <<'STUB'
+#!/bin/bash
+while [[ $1 == -* ]]; do
+  [[ $1 != "-O" ]] || exit 0
+  shift 2
+done
+[[ $1 == "gamer@device" ]] || exit 255
+shift
+exec bash -c "$*"
+STUB
+
+stub sudo <<'STUB'
+#!/bin/bash
+[[ $1 == "-k" ]] || exit 9
+[[ $2 != "-n" ]] || exit 1
+[[ $2 == "-S" && $3 == "-p" && $4 == "" ]] || exit 9
+read -r password
+[[ $password == "right" ]] || { echo "sudo: wrong password" >&2; exit 1; }
+shift 4
+exec "$@"
+STUB
+
+stub systemd-inhibit <<'STUB'
+#!/bin/bash
+while [[ $1 == --* ]]; do shift; done
+exec "$@"
+STUB
+
+stub df <<'STUB'
+#!/bin/bash
+[[ -z ${FAKE_FREE:-} ]] || { printf 'Avail\n%s\n' "$FAKE_FREE"; exit; }
+exec /usr/bin/df "$@"
+STUB
+
+# Without a disk image, folders stand in for the partitions.
+if ((disk_image == 0)); then
+  stub mount <<'STUB'
+#!/bin/bash
+set -euo pipefail
+[[ $1 != "-t" ]] || shift 2
+options=$2
+case $* in
+*remount,bind,ro*) exec /usr/bin/mount "$@" ;;
+*/dev/fake1*) source=$FAKE/efi ;;
+*subvolid=5*) source=$FAKE/top ;;
+*subvol=*) source=$FAKE/top/$(sed 's/.*subvol=//; s/,.*//' <<<"$options") ;;
+esac
+/usr/bin/mount --bind "$source" "$4"
+[[ $options != *ro,* ]] || /usr/bin/mount -o remount,bind,ro "$4"
+STUB
+  stub findmnt <<'STUB'
+#!/bin/bash
+case $* in
+*"--mountpoint $FAKE/sysroot") echo "/dev/fake3[/root] btrfs" ;;
+*"-S /dev/fake1") echo /boot/efi ;;
+*) exit 1 ;;
+esac
+STUB
+  stub lsblk <<'STUB'
+#!/bin/bash
+case $* in
+*PKNAME*) echo fake ;;
+*PARTTYPE*) printf '%s\n' "/dev/fake1 vfat c12a7328-f81f-11d2-ba4b-00a0c93ec93b" "/dev/fake2 ext4 0fc6" "/dev/fake3 btrfs 0fc6" ;;
+*PARTN*) echo 1 ;;
+*) echo "a list of filesystems" ;;
+esac
+STUB
+  stub blkid <<'STUB'
+#!/bin/bash
+case $* in
+*PARTUUID*) echo "$FAKE_PART_UUID" ;;
+*fake1) echo AAAA-BBBB ;;
+*) echo "$FAKE_ROOT_UUID" ;;
+esac
+STUB
+  stub sfdisk <<<$'#!/bin/bash\necho "a partition table"'
+  # Deleting a subvolume the usual way needs real root.
+  stub btrfs <<'STUB'
+#!/bin/bash
+set -euo pipefail
+case $* in
+"subvolume delete "*)
+  [[ $(stat -c %i "$3") == 256 ]]
+  /usr/bin/btrfs property set "$3" ro false 2>/dev/null
+  rm -r "$3"
+  ;;
+"subvolume list "*) echo "a list of subvolumes" ;;
+*) exec /usr/bin/btrfs "$@" ;;
+esac
+STUB
+fi
+
+export PATH="$tmp/bin:$PATH" FAKE="$tmp" FAKE_PART_UUID=$part_uuid FAKE_ROOT_UUID=$root_uuid FAKE_DRIVE=${loop:-/dev/fake}
+export OMARCHY_DMI_PATH="$tmp/dmi" SUIPLAY_POWER_PATH="$tmp/power" SUIPLAY_SYSROOT="$tmp/sysroot" SUIPLAY_BOOT="$boot" SUIPLAY_WORK="$tmp/run"
+export SUIPLAY_PREFLIGHT="$tmp/preflight.md"
+printf '%s\n' "- [x] Backup made" "- [ ] Recommended: a USB stick" >"$SUIPLAY_PREFLIGHT"
+
+# ----------------------------------------------------------------------- a build
+
+machine=0123456789abcdef0123456789abcdef
+build=$tmp/build
+mkdir -p "$build/efi/EFI/"{limine,Linux} "$tmp/system/"{etc/default,etc/kernel,home/player,var/log,var/lib,boot}
+printf 'UUID=@ROOT_UUID@ / btrfs subvol=@ 0 0\nUUID=@EFI_UUID@ /boot vfat umask=0077 0 0\n' >"$tmp/system/etc/fstab"
+echo 'root=UUID=@ROOT_UUID@' | tee "$tmp/system/etc/default/limine" "$tmp/system/etc/kernel/cmdline" "$build/efi/limine.conf" >/dev/null
+echo "$machine" >"$tmp/system/etc/machine-id"
+echo "log" >"$tmp/system/var/log/log"
+echo "hello" >"$tmp/system/home/player/file" && chown -R 1000:1000 "$tmp/system/home/player"
+echo "limine" >"$build/efi/EFI/limine/limine_x64.efi"
+head -c 3M /dev/urandom >"$build/efi/EFI/Linux/omarchy_linux-omarchy.efi"
+head -c 8M /dev/urandom >"$tmp/system/etc/large"
+tar -c -C "$tmp/system" . | zstd -q -o "$build/system.tar.zst"
+printf 'system_bytes=12000000\nefi_bytes=3200000\n' >"$build/build-info"
+(cd "$build" && find . -type f ! -name checksums -exec sha256sum {} + >checksums)
+
+# ------------------------------------------------------------------------ checks
+
+# Everything on the drive and in the firmware, down to the time of each file.
+# "gameos" leaves out what install may add, by exact name.
+state() {
+  local skip=()
+  if [[ ${1:-} == "gameos" ]]; then
+    skip=(! -path "$top/@" ! -path "$top/@/*" ! -path "$top/@home" ! -path "$top/@home/*" ! -path "$top/@log" ! -path "$top/@log/*"
+      ! -path "$efi/limine.conf" ! -path "$efi/EFI/limine" ! -path "$efi/EFI/limine/limine_x64.efi"
+      ! -path "$efi/EFI/Linux" ! -path "$efi/EFI/Linux/omarchy_linux-omarchy.efi")
+  fi
+  sync
+  find "$top" "$efi" "$boot" -mindepth 1 "${skip[@]}" -type d -printf '%p %i %m %U:%G\n' | sed -E "s#^($efi/[^ ]*) [0-9]+#\1#" | sort
+  find "$top" "$efi" "$boot" "${skip[@]}" ! -type d -printf '%p %y %m %U:%G %s %T@ %l\n' | sort
+  find "$top" "$efi" "$boot" "${skip[@]}" -type f -exec sha256sum {} + | sort -k 2
+  if ((disk_image)); then
+    btrfs subvolume list -uqR "$top" | grep -v ' path @' | sed 's/ gen [0-9]*//' || true
+    sfdisk -d "$loop"
+  fi
+  if [[ ${1:-} == "gameos" ]]; then
+    grep -v '^0002|' "$tmp/nvram/entries"
+    sed 's/,0002$//' "$tmp/nvram/order"
+  else
+    tail -n 9 "$tmp"/nvram/{entries,order,next}
+  fi
+}
+unchanged() { diff "$tmp/$1" <(state "${@:3}") >>"$tmp/log" || fail "$2 leaves GameOS and the boot entries as they were"; }
+
+# Answers the password question, and keeps what the command says.
+command_runs() { "$here/$1" "${@:2}" >"$tmp/log" 2>&1 <<<"${password:-right}"; }
+works() { command_runs "$@" || fail "$1 works"; }
+# refuses WHY MESSAGE COMMAND...  It must stop with that message, and change nothing.
+refuses() {
+  state >"$tmp/before-refusal"
+  ! command_runs "${@:3}" || fail "$3 refuses $1"
+  grep -q -- "$2" "$tmp/log" || fail "$3 says why it refuses $1"
+  unchanged before-refusal "refusing $1"
+}
+install_now() { "$1" install gamer@device "$build" "$tmp/backup" --write; }
+
+state >"$tmp/original"
+state gameos >"$tmp/gameos"
+
+refuses "without a backup" "not a finished and checked backup" install gamer@device "$build" "$tmp/backup" --write
+
+echo 0 >"$tmp/power/AC/online"
+refuses "a backup on battery" "on battery" backup gamer@device "$tmp/no-backup"
+echo 1 >"$tmp/power/AC/online"
+
+works backup gamer@device "$tmp/backup"
+unchanged original "backup"
+grep -q '^checked=' "$tmp/backup/record" || fail "a backup is marked as checked"
+[[ $(stat -c %a "$tmp/backup") == 700 ]] || fail "only the owner can read the backup"
+grep -q 'compatdata/1/save' "$tmp/backup/home.sha256" || fail "saved games are in the backup"
+! grep -q 'common/Game' "$tmp/backup/home.sha256" || fail "games are left out of the backup"
+for part in efi boot root home; do
+  mkdir -p "$tmp/restored/$part"
+  tar -x -C "$tmp/restored/$part" -f "$tmp/backup/$part.tar.zst"
+done
+diff -r "$boot" "$tmp/restored/boot" >>"$tmp/log" && diff -r "$efi" "$tmp/restored/efi" >>"$tmp/log" && diff -r --no-dereference "$top/root" "$tmp/restored/root" >>"$tmp/log" ||
+  fail "a restored backup is the same as the original"
+pass "backup copies GameOS, reads it back, and leaves nothing behind"
+
+cp -r "$tmp/backup" "$tmp/bad-backup"
+echo "GameOS changed" | zstd -q >"$tmp/other.zst"
+(cd "$tmp" && mkdir swap && echo "damaged" >swap/vmlinuz && tar -c -C swap . | zstd -qf -o bad-backup/boot.tar.zst && cd bad-backup && sha256sum layout.txt ./*.tar.zst ./*.sha256 >checksums)
+! command_runs backup --check "$tmp/bad-backup" || fail "backup notices files that differ from the device"
+! grep -q '^checked=' "$tmp/bad-backup/record" || fail "a bad backup loses its mark"
+pass "backup finds a bad copy"
+
+works install gamer@device "$build" "$tmp/backup"
+unchanged original "a dry run"
+for step in "subvolume create $tmp/run/top/@home" "mount -t btrfs -o subvol=@" "cp .*limine.conf" "efibootmgr --quiet --create-only" "efibootmgr --quiet --bootorder 0003,0000,0001,NEW"; do
+  grep -q -- "would run: .*$step" "$tmp/log" || fail "a dry run shows the step: $step"
+done
+pass "a dry run shows the steps and changes nothing"
+
+install=(install gamer@device "$build" "$tmp/backup" --write)
+password=wrong refuses "a wrong password" "did not pass the checks" "${install[@]}"
+echo "SuiPlay0X2" >"$tmp/dmi/product_name"
+refuses "another device" "not a SuiPlay0X1" "${install[@]}"
+echo "SuiPlay0X1" >"$tmp/dmi/product_name"
+echo 0 >"$tmp/power/AC/online"
+refuses "on battery" "on battery" "${install[@]}"
+echo 1 >"$tmp/power/AC/online"
+echo 50 >"$tmp/power/BAT/capacity"
+refuses "a low battery" "50 percent" "${install[@]}"
+echo 95 >"$tmp/power/BAT/capacity"
+FAKE_FREE=100000000000 refuses "a full drive" "less than 100G" "${install[@]}"
+echo "- [ ] Owner's go" >>"$SUIPLAY_PREFLIGHT"
+refuses "an open pre-flight item" "Owner's go" "${install[@]}"
+sed -i '$d' "$SUIPLAY_PREFLIGHT"
+sed -i.good '/^checked=/d' "$tmp/backup/record"
+refuses "a backup that was not checked" "not a finished and checked backup" "${install[@]}"
+mv "$tmp/backup/record.good" "$tmp/backup/record"
+sed -i.good 's/^root_uuid=.*/root_uuid=other/' "$tmp/backup/record"
+refuses "another device's backup" "of another device" "${install[@]}"
+mv "$tmp/backup/record.good" "$tmp/backup/record"
+echo x >>"$build/efi/limine.conf"
+refuses "a damaged build" "build is damaged" "${install[@]}"
+sed -i '$d' "$build/efi/limine.conf"
+cp "$tmp/backup/boot.tar.zst" "$tmp/good.zst" && echo x >>"$tmp/backup/boot.tar.zst"
+refuses "a damaged backup" "backup is damaged" "${install[@]}"
+cp "$tmp/good.zst" "$tmp/backup/boot.tar.zst"
+echo 0000,0003,0001 >"$tmp/nvram/order"
+refuses "when GameOS is not first" "not first" "${install[@]}"
+echo 0003,0000,0001 >"$tmp/nvram/order"
+echo 0000 >"$tmp/nvram/current"
+refuses "when GameOS is not running" "not started from GameOS" "${install[@]}"
+echo 0003 >"$tmp/nvram/current"
+for name in @ @home @log; do
+  btrfs -q subvolume create "$top/$name"
+  refuses "an existing $name" "already exists" "${install[@]}"
+  refuses "an unknown $name" "Nothing was removed" undo gamer@device --write
+  btrfs subvolume delete "$top/$name" >/dev/null
+done
+echo x >"$efi/limine.conf"
+refuses "a boot loader that is there" "already exists" "${install[@]}"
+rm "$efi/limine.conf"
+echo "0002|Limine|$part_uuid|\\EFI\\limine\\limine_x64.efi" >>"$tmp/nvram/entries"
+refuses "an existing boot entry" "already exists" "${install[@]}"
+sed -i '/^0002/d' "$tmp/nvram/entries"
+refuses "to start Omarchy before it is installed" "no boot entry" start-once gamer@device
+unchanged original "every refusal"
+pass "install refuses each unsafe situation, and changes nothing"
+
+works "${install[@]}"
+unchanged gameos "install" gameos
+[[ $(<"$tmp/nvram/order") == 0003,0000,0001,0002 ]] || fail "GameOS is first, and Omarchy last"
+[[ ! -s $tmp/nvram/next ]] || fail "install does not start Omarchy"
+grep -qxF "0002|Omarchy SuiPlay|$part_uuid|\\EFI\\limine\\limine_x64.efi" "$tmp/nvram/entries" || fail "the boot entry is right"
+grep -qx "root=UUID=$root_uuid" "$efi/limine.conf" "$top/@/etc/default/limine" "$top/@/etc/kernel/cmdline" || fail "the boot options name the drive"
+! grep -rq "_UUID@" "$efi/limine.conf" "$top/@/etc" || fail "no placeholder is left"
+cmp "$build/efi/EFI/Linux/omarchy_linux-omarchy.efi" "$efi/EFI/Linux/omarchy_linux-omarchy.efi" || fail "the boot image is complete"
+[[ $(<"$top/@home/player/file") == hello && $(stat -c %u "$top/@home/player/file") == 1000 && $(<"$top/@log/log") == log ]] || fail "home and logs are in their own subvolumes"
+[[ -z $(ls -A "$top/@/home" "$top/@/var/log" | grep -v ':$' | grep .) ]] || fail "home and logs are not in @ too"
+[[ $(stat -c '%i %a' "$top/@/.snapshots") == "256 750" ]] || fail "there is a place for snapshots"
+pass "install adds Omarchy, and nothing of GameOS changes"
+
+refuses "a second install" "already exists" "${install[@]}"
+works start-once gamer@device
+[[ $(<"$tmp/nvram/next") == 0002 && $(<"$tmp/nvram/order") == 0003,0000,0001,0002 ]] || fail "start-once sets only the next start"
+works start-once gamer@device --cancel
+[[ ! -s $tmp/nvram/next ]] || fail "start-once --cancel clears it"
+FAKE_FIRMWARE=no-next refuses "when the firmware does not keep it" "did not keep the setting" start-once gamer@device
+unchanged gameos "start-once" gameos
+pass "start-once sets one start, and can be cancelled"
+
+# What Omarchy adds while it is used.
+mkdir -p "$top/@/.snapshots/1" "$efi/$machine/limine_history"
+btrfs -q subvolume snapshot -r "$top/@" "$top/@/.snapshots/1/snapshot"
+echo "history" >"$efi/$machine/limine_history/1"
+echo "old" >"$efi/limine.conf.old"
+works start-once gamer@device
+state >"$tmp/installed"
+works undo gamer@device
+unchanged installed "a dry run of undo"
+grep -q "would run: btrfs subvolume delete $tmp/run/top/@$" "$tmp/log" || fail "a dry run of undo shows its steps"
+works undo gamer@device --write
+unchanged original "undo"
+works undo gamer@device --write
+grep -q "Nothing to undo" "$tmp/log" || fail "undo can run twice"
+unchanged original "a second undo"
+pass "undo removes all of Omarchy, and everything is as it was"
+
+# The connection drops while the system is copied.
+cp "$build/system.tar.zst" "$tmp/good.zst"
+truncate -s 5M "$build/system.tar.zst"
+(cd "$build" && find . -type f ! -name checksums -exec sha256sum {} + >checksums)
+! command_runs "${install[@]}" || fail "install notices half a system"
+grep -q "To remove what was added, run undo" "$tmp/log" || fail "install says what to do when it fails"
+unchanged gameos "half an install" gameos
+! grep -q '^0002' "$tmp/nvram/entries" || fail "half a system gets no boot entry"
+refuses "to start half a system" "no boot entry" start-once gamer@device
+works undo gamer@device --write
+unchanged original "undo of half an install"
+mv "$tmp/good.zst" "$build/system.tar.zst"
+(cd "$build" && find . -type f ! -name checksums -exec sha256sum {} + >checksums)
+pass "an interrupted install leaves GameOS alone, and undo clears it"
+
+# A firmware that puts new entries first, and will not have it otherwise.
+export FAKE_FIRMWARE=new-first
+! command_runs "${install[@]}" || fail "install notices the wrong boot order"
+export -n FAKE_FIRMWARE
+unset FAKE_FIRMWARE
+grep -q "Omarchy has no boot entry. GameOS is still first" "$tmp/log" || fail "install takes its boot entry back"
+unchanged gameos "a firmware that reorders" gameos
+works undo gamer@device --write
+unchanged original "undo after a firmware that reorders"
+pass "GameOS stays first when the firmware puts Omarchy first"
+
+# Omarchy was made the default, and then has to go.
+works "${install[@]}"
+echo 0002,0003,0000,0001 >"$tmp/nvram/order"
+works undo gamer@device --write
+unchanged original "undo with Omarchy first"
+pass "undo puts GameOS first again"
