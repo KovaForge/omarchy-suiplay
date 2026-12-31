@@ -63,11 +63,17 @@ Stock Omarchy from its normal ISO, with Omarchy's own kernel. No CachyOS base, a
 
 | Need | Solution | Dropped when |
 | --- | --- | --- |
-| Fan driver | `ayaneo-ec` from Linux 7.5, built with DKMS. The SuiPlay0X1 entry is not in 7.4. | Omarchy ships kernel 7.5 |
-| Screen rotation at boot and in the console | `panel_orientation=right_side_up` for eDP-1 on the kernel command line, set with `omarchy-boot-cmdline` | The rotation entry is in mainline |
+| Fan driver | `ayaneo-ec` from Linux 7.5, built with DKMS. The SuiPlay0X1 entry is not in 7.4, and Omarchy's 7.3.6 `ayaneo-ec` has no SuiPlay or Mysten match either. | Omarchy ships kernel 7.5 |
+| Screen rotation at boot and in the console | `panel_orientation=right_side_up` for eDP-1 on the kernel command line, set with `omarchy-boot-cmdline`. Omarchy's 7.3.6 kernel modules have no SuiPlay or Mysten quirk. | The rotation entry is in mainline |
 | Suspend | Measure first, see below | |
 
 **Suspend.** One owner measured a 26 second suspend delay on kernel 6.17.7 and none on CachyOS's 6.19.7 build. Which change fixed it is unknown. Time ten suspend and resume cycles on stock GameOS (6.19.8), then on Omarchy's kernel. Only if Omarchy's kernel is slow, test `linux-cachyos-deckify`, find the patch that matters and carry that one patch.
+
+On stock GameOS (6.19.8) only `s2idle` is available. The suspend log shows three things to watch on Omarchy:
+
+- The internal controller on USB port 1-4 sometimes fails its reset on resume (`-71` and `-22`), disconnects and re-enumerates a moment later. `xpad` then logs `unable to receive magic message: -32`, and InputPlumber re-adds the source device when it returns. GameOS has no sleep hook; it relies on the retry.
+- Every suspend logs `ioremap error for 0x43e300000-0x43e301000` twice on entry and once on resume. The origin is not named. Resumes from days asleep still bring back amdgpu, NVMe and Wi-Fi.
+- There are no Goodix-TS errors in the saved resume log, but the boot log shows Goodix-TS read and write errors (`-121`) once at start-up before the device appears. Touch after resume is still untested.
 
 ### Disk encryption without a prompt
 
@@ -89,8 +95,40 @@ Either way the device signs in by itself, so anyone holding it gets the open ses
 - **Controller:** InputPlumber from Arch, with Playtron's `24-playtron-suiplay0x1_v2.yaml` profile (MIT, notice included). The profile that ships with InputPlumber expects a different motion sensor (BMI0160 or bmi260, not bmi323) and different extra keys (F21 to F24, not F15 to F18).
 - **Touchscreen:** expected to work, see [Touch](#touch).
 - **Screen:** 1200x1920 portrait panel, rotated, with a readable scale for 7 inches in Hyprland. Gamescope gets its own rotation setting.
-- **Fan:** the device's own automatic control stays in charge. The driver adds fan speed readings, so the fan can be seen to respond under load. The driver does not support charge limits on this model.
-- **Audio:** test before changing anything. CachyOS carries a speaker and headphone fix for AYANEO models that does not name the SuiPlay.
+- **Fan:** the device's own automatic control stays in charge. On stock GameOS 6.19.8 there is no fan hwmon device and no `ayaneo-ec` loaded; Omarchy's 7.3.6 `ayaneo-ec` has no SuiPlay match either, so the DKMS package is required before fan speed can be read. The 7.5 driver adds fan speed readings, so the fan can be seen to respond under load. It does not support charge limits on this model, and the battery exposes no charge threshold on GameOS either.
+- **Audio:** test before changing anything. The codec is Realtek ALC269VC with subsystem ID `1f66:0103`. Stock GameOS 6.19.8 applies a blank PCI fixup and falls back to the generic ALC269VC autoconfig (speaker on 0x14 and 0x1a, headphone on 0x15, internal mic on 0x12, external mic on 0x18); it carries no SuiPlay-specific UCM or quirk. PipeWire sees the analog sink and source and the headphone jack is a separate input device. CachyOS carries a speaker and headphone fix for AYANEO models that does not name the SuiPlay, so test the speaker, headphones and microphone before adding any quirk.
+
+### Driver inventory
+
+Read off stock GameOS (kernel 6.19.8) over SSH, compared with Omarchy's kernel package (7.3.6, the same version as Arch core `linux`) and its firmware packages. No firmware or driver module is missing for basic use.
+
+| Device | GameOS 6.19.8 driver | Omarchy 7.3.6 | Gap or action |
+| --- | --- | --- | --- |
+| Ryzen 7 7840U, IOMMU, PCI bridges | `k10temp`, `amd_pmc`, `pcieport`, AMD IOMMU | Present | None |
+| SMBus, GPIO, I2C | `i2c_piix4`, `sp5100_tco`, `amd_gpio`, `i2c_designware` | Present | None |
+| Radeon 780M (Phoenix1, `1f66:0030`) | `amdgpu` | Module and firmware present | None; check render in the trial |
+| eDP-1 panel, 1200x1920 | `amdgpu`, backlight `amdgpu_bl1` | `amdgpu` | Rotation quirk absent from 7.3.6; keep the `panel_orientation` command line |
+| HDMI/DisplayPort audio | `snd_hda_intel` | Present | None |
+| Realtek ALC269VC audio (`1f66:0103`) | `snd_hda_intel`, generic ALC269VC fixup | Module and codec present | Test speaker, headphones and mic; no SuiPlay quirk or UCM in GameOS |
+| AMD Audio Coprocessor | `snd_pci_ps`, AMD SOF modules | Present | None; no separate card exposed on GameOS |
+| Intel AX210 Wi-Fi | `iwlwifi`, firmware `ty-a0-gf-a0-89` | Module and firmware present | None; test hotspot |
+| Intel AX210 Bluetooth | `btusb`, `btintel` | Modules and firmware present | None; test pairing and reconnect |
+| Phison PS5021-E21 NVMe | `nvme` | Present | None |
+| Realtek RTS525A microSD reader | `rtsx_pci`, `rtsx_pci_sdmmc` (`mmc0`) | Present | No card tested yet |
+| USB xHCI controllers | `xhci_pci` | Present | Internal controller port 1-4 has resume resets; see Suspend |
+| USB4 / Thunderbolt (both ports) | `thunderbolt`, two NHIs and domains | Present | Test dock, charging and DisplayPort in the trial |
+| Internal controller (USB `045e:028e` Xbox 360 pad) | `xpad`; InputPlumber 0.81.0 v2 profile to `xbox-elite` | `xpad`; Arch InputPlumber 0.85.0 | Validate Playtron's profile on 0.85.0; test after resume |
+| Goodix `GDIX1002` touchscreen | `goodix_ts` | Present, alias matches | Double-rotation fix and tap test; see Touch |
+| BMI323 motion sensor (`BOSC0200:00`) | `bmi323_i2c`, `bmi323_core` | Present | Only used by InputPlumber for motion |
+| Side keys and volume (AT keyboard on i8042) | `i8042`, `atkbd` | Built in | Test F15 to F18 and volume keys |
+| Battery, AC adapter, power button | ACPI battery, AC and button | Present; upower | No charge threshold (not a gap) |
+| CPU power management | `amd-pstate-epp` | Present; power-profiles-daemon | No ACPI platform profile; EPP preferences are exposed |
+| EC fan and thermal | ACPI EC; no fan driver on 6.19.8 | `ayaneo-ec` present but no SuiPlay match | DKMS `ayaneo-ec` from 7.5 until Omarchy ships 7.5 |
+| TPM 2.0 (`MSFT0101`) | `tpm_crb`, PCRs readable | Built in | Test `omarchy security tpm` enrolment on the trial disk |
+| AMD IPU (`c5:00.1`) | `amdxdna` | Present | No camera; nothing to use it for |
+| AMD CCP crypto | `ccp` | Present | None |
+| WMI and thermal zones | `acpi-wmi`, `acpitz`, `iwlwifi` zone | Present | None; no platform profile exposed |
+| Serial `ttyS2` | 16550A UART; GameOS udev rule gives seat access on SuiPlay0X1 | Serial driver present | Optional: no Omarchy rule needed unless the port is used for debug |
 
 ### Touch
 
@@ -254,9 +292,11 @@ Read off the device over SSH on stock GameOS. Nothing was modified.
 - **Touch:** Goodix `GDIX1002` touchscreen driven by `Goodix-TS` on `/dev/input/event5`, 800x1280 coordinates, 5 touch slots. InputPlumber's v2 profile rotates it (`orientation: "right"`) and exposes `InputPlumber Touchscreen` with 10 slots. Confirmed by reading the device over SSH; tapping it under Omarchy is still untested.
 - **Screen:** eDP-1, 1200x1920 portrait, with a Goodix touchscreen.
 - **System:** Playtron GameOS 43.20260916.0 on Fedora 43 Atomic, Nobara kernel 6.19.8. The previous version, 43.20260317.0, is kept for rollback.
-- **Controller:** the built-in pad appears as a Nintendo Pro Controller and is remapped by InputPlumber to Xbox-style pads. There is a bmi323 motion sensor, and extra keys F15 to F18 plus volume. Profiles `24-playtron-suiplay0x1_v2.yaml` and `50-suiplay_0x1.yaml` are both present.
-- **Fan:** no fan device and no ayaneo-ec module loaded. This fits the kernel source: the driver did not recognise the SuiPlay0X1 until 7.5.
-- **Wireless:** Intel AX210 for Wi-Fi and Bluetooth.
+- **Controller:** the built-in pad is on internal USB port 1-4 as a Microsoft Xbox 360 pad (`045e:028e`, serial present), driven by `xpad`. InputPlumber 0.81.0 consumes it as a source (the v2 profile also lists a Nintendo Pro Controller name as an alternative) and exposes an `xbox-elite` pad, mouse, keyboard and touchscreen. There is a `bmi323` motion sensor on `BOSC0200:00`, and extra keys F15 to F18 plus volume arrive on the AT keyboard. Profiles `24-playtron-suiplay0x1_v2.yaml` and `50-suiplay_0x1.yaml` are both present.
+- **Fan:** no fan device and no `ayaneo-ec` module loaded. This fits the kernel source: the driver did not recognise the SuiPlay0X1 until 7.5, and Omarchy's 7.3.6 module has no SuiPlay match either.
+- **Audio:** Realtek ALC269VC (`1f66:0103`) on `snd_hda_intel`, generic ALC269VC fixup, no SuiPlay UCM. PipeWire exposes the analog sink and source; headphone jack is detected as an input device.
+- **Wireless:** Intel AX210 for Wi-Fi (`iwlwifi`, firmware `ty-a0-gf-a0-89`) and Bluetooth (`btusb`, `btintel`).
+- **TPM:** TPM 2.0 at `MSFT0101:00` on `tpm_crb`; PCR values are readable.
 - **Battery:** 49.1Wh by design, 46.9Wh at full charge, drawing about 10W at the desktop.
 - **Firmware:** Secure Boot is off and in Setup Mode. Boot entries include a leftover Windows Boot Manager and removable devices.
 - **Ports:** USB4 on both sides.
@@ -267,13 +307,13 @@ Read off the device over SSH on stock GameOS. Nothing was modified.
 
 All of these are read-only or reversible, and can be done on stock GameOS:
 
-- [ ] Is there a usable TPM 2.0?
-- [ ] How long do ten suspend and resume cycles take?
+- [x] TPM 2.0: present at `MSFT0101:00` on `tpm_crb`, PCRs readable. Enrolment with `omarchy security tpm` is still to test.
+- [ ] How long do ten suspend and resume cycles take, and does the controller come back each time?
 - [ ] Do the built-in controls work in the firmware menu and in a boot menu?
 - [ ] Does the device start from a USB stick, and how is that chosen without a keyboard?
 - [ ] What is on the EFI partition, and is the Windows entry real or leftover?
 - [ ] How much space does GameOS use without games, and during an update?
-- [ ] Does a microSD card appear when inserted?
+- [ ] Does a microSD card appear when inserted? (Reader `RTS525A` is bound to `rtsx_pci` and `mmc0` exists.)
 - [x] Touch: Goodix `GDIX1002`, `Goodix-TS` driver, 5 touch slots, InputPlumber rotates it.
 - [ ] Touch: does it still work after suspend?
 - [ ] Does the fan speed up audibly under load without the driver?
@@ -306,7 +346,9 @@ Record it in `docs/proposals/OSPIP001-preflight.md` with the date and evidence f
 - [ ] Touch lands where the finger is
 - [ ] Every button, stick and trigger, plus motion
 - [ ] Fan responds under load, with sane temperatures after 30 minutes of play
-- [ ] Ten suspend and resume cycles, with Wi-Fi, sound and controller working after each
+- [ ] Ten suspend and resume cycles, with Wi-Fi, sound, controller and touch working after each
+- [ ] MicroSD card read and write
+- [ ] USB4 port charging and external display, if a dock is available
 - [ ] Speakers, headphones, microphone, Bluetooth pairing and reconnect
 - [ ] Battery reporting and charging
 - [ ] Disk unlocks and the account signs in with no input, across ten restarts and one update
@@ -367,5 +409,6 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 ## Changelog
 
 - 31 December 2026, later: work split into 15 waves that can pause for days without risk. Touch checked against source and on the device over SSH: Goodix `GDIX1002` on `Goodix-TS`, 5 fingers, InputPlumber `orientation: "right"`, with a fix planned for double rotation.
+- 31 December 2026, driver inventory: every bound driver compared with Omarchy's 7.3.6 kernel. No driver or firmware missing for basic use; gaps remain the DKMS fan driver, the panel rotation quirk, and hardware tests for audio, resume, microSD, USB4 and TPM enrolment. Controller corrected to USB Xbox 360 pad on `xpad`.
 - 31 December 2026, reviewed: device support becomes one add-on package on stock Omarchy instead of a CachyOS base. External SSD trial first, then separate partitions instead of a shared one. Encryption stays on with automatic unlock. Fan, rotation, controller profile and suspend plans corrected from source. USB stick required for backup and recovery. First-run setup builds on Omarchy's own. Reverse engineering dropped as a phase. Private game names removed.
 - 31 December 2026: initial draft, recon findings, implementation brief, pre-flight checklist and settled decisions.
