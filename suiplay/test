@@ -30,6 +30,13 @@ omarchy-suiplay-setup >/dev/null 2>&1 && fail "setup refuses other hardware"
 pass "other hardware is refused and left alone"
 
 device "Mysten Labs, Inc." "SuiPlay0X1"
+cp "$tmp/bin/omarchy-boot-rebuild" "$tmp/working-rebuild"
+printf '#!/bin/bash\nexit 1\n' >"$tmp/bin/omarchy-boot-rebuild"
+omarchy-suiplay-setup >/dev/null 2>&1 && fail "a failed boot rebuild is reported"
+[[ ! -e $tmp/limine/suiplay.conf ]] || fail "a failed boot rebuild is tried again on the next run"
+cp "$tmp/working-rebuild" "$tmp/bin/omarchy-boot-rebuild"
+pass "a failed boot rebuild leaves nothing half done"
+
 omarchy-suiplay-setup >/dev/null
 [[ -f $rule ]] || fail "setup adds the screen rule"
 grep -q 'video=eDP-1:panel_orientation=right_side_up' "$tmp/limine/suiplay.conf" || fail "setup turns the boot screens"
