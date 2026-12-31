@@ -1,7 +1,8 @@
 -- SuiPlay0X1: the panel is mounted in portrait, and Hyprland does not read the
 -- kernel's panel orientation. Touch follows the screen by itself.
 --
--- 1920x1200 at 1.5 is a 1280x800 desktop on 7 inches. A scale or rotation
+-- 1920x1200 at 2 is a 960x600 desktop on a panel 151 mm wide, so a 44 px button
+-- is 7 mm, about what phones use. At 1.5 it would be 5 mm. A scale or rotation
 -- chosen in Omarchy's display panel loads later and wins. A rule for eDP-1 in
 -- ~/.config/hypr/monitors.lua loads earlier and does not.
 
@@ -13,5 +14,5 @@ if file then
 end
 
 if product == "SuiPlay0X1" then
-  hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 1.5, transform = 3 })
+  hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2, transform = 3 })
 end

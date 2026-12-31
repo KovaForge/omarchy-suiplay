@@ -28,7 +28,7 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | `suiplay/probe` | Run over SSH on GameOS | Yes |
 | Every driver is in Omarchy's kernels 7.3.11 and 7.4.0 | Kernel packages unpacked and searched | No |
 | Fan driver builds on both kernels | See below | No |
-| Screen rule gives a 1280x800 landscape desktop | Hidden Hyprland 0.57.2 with a fake 1200x1920 screen | No |
+| Screen rule turns the screen to landscape at scale 2, a 960x600 desktop | Hidden Hyprland 0.57.2 with a fake 1200x1920 screen | No |
 | Setup, repeat and undo; refuses other hardware | `suiplay/test` | No |
 | Controller profile is valid | InputPlumber 0.85.0's own schema | No |
 

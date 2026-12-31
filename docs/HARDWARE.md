@@ -49,7 +49,7 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 
 ## Screen
 
-- eDP-1, 1200x1920 portrait at 60Hz. In the hand it is used as 1920x1200 landscape.
+- eDP-1, 1200x1920 portrait at 60Hz, 94 by 151 mm (EDID). In the hand it is used as 1920x1200 landscape.
 - Mainline Linux has no rotation entry for this model, so the boot screens and console would be sideways. `video=eDP-1:panel_orientation=right_side_up` fixes that.
 - Hyprland does not read that setting. It needs `transform = 3`, the value other handhelds with this kind of panel use. **The direction is not confirmed on this device.** If the picture is upside down, it is `1`.
 
