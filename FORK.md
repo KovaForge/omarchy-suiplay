@@ -18,6 +18,7 @@ A device gets Omarchy itself from Omarchy's own packages, so a change to `bin/`,
 | --- | --- | --- | --- |
 | Fan driver `ayaneo-ec` | Linux, merge commit `47c288728a64` for 7.5 (GPL-2.0-or-later) | Nothing | Omarchy's kernel is 7.5, or carries the SuiPlay0X1 entry |
 | Controller profile | InputPlumber 0.85.0, `50-suiplay_0x1.yaml` (GPL-3.0) | Motion sensor name and mounting directions | InputPlumber has the correction |
+| Map of the four extra buttons | InputPlumber 0.85.0, `ayaneo_type7.yaml` (GPL-3.0) | Quick Access is the key F24 instead of Guide and A | Never, unless Omarchy wants another button |
 
 ## Could go upstream
 

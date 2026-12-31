@@ -67,5 +67,5 @@ target_devices:
   - mouse
   - keyboard
 
-# SuiPlay uses the same unmodified F21-F24 buttons as AYANEO Type 7.
-capability_map_id: aya7
+# F21 to F24, the four extra buttons: see omarchy-suiplay-buttons.yaml.
+capability_map_id: omarchy-suiplay

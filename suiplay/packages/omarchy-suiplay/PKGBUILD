@@ -1,6 +1,6 @@
 pkgname=omarchy-suiplay
 pkgver=0.1.0
-pkgrel=4
+pkgrel=5
 pkgdesc='Screen and controller support for the SuiPlay0X1 handheld on Omarchy'
 arch=('any')
 url='https://github.com/KovaForge/omarchy-suiplay'
@@ -14,13 +14,15 @@ source=('omarchy-hw-suiplay'
         'omarchy-suiplay-setup'
         'hypr.lua'
         '24-omarchy-suiplay.yaml'
+        'omarchy-suiplay-buttons.yaml'
         'LICENSE')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
   install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-setup omarchy-suiplay-default
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" omarchy-suiplay-default.service
   install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay" hypr.lua
   install -Dm644 -t "$pkgdir/usr/share/inputplumber/devices" 24-omarchy-suiplay.yaml
+  install -Dm644 -t "$pkgdir/usr/share/inputplumber/capability_maps" omarchy-suiplay-buttons.yaml
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE
 }

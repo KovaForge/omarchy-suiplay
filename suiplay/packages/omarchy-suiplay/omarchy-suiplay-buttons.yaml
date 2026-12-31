@@ -1,0 +1,33 @@
+# The four extra buttons of the SuiPlay0X1: InputPlumber's "aya7" map (0.85.0,
+# GPL-3.0) with one change. There, Quick Access reaches programs as Guide and A
+# together, so it also presses A in a game. Here it is a key that no program
+# uses, and hypr.lua opens the Omarchy menu with it.
+version: 1
+kind: CapabilityMap
+name: SuiPlay0X1 on Omarchy
+id: omarchy-suiplay
+mapping:
+  - name: LC
+    source_events:
+      - keyboard: KeyF21
+    target_event:
+      gamepad:
+        button: LeftTop
+  - name: RC
+    source_events:
+      - keyboard: KeyF22
+    target_event:
+      gamepad:
+        button: RightTop
+  - name: Aya Space
+    source_events:
+      - keyboard: KeyF23
+    target_event:
+      gamepad:
+        button: Guide
+  - name: Quick Access
+    source_events:
+      - keyboard: KeyF24
+    target_event:
+      keyboard: KeyF24
+filtered_events: []

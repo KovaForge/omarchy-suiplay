@@ -29,7 +29,7 @@ It is a rebranded AYANEO 2S with a different BIOS.
 | Ryzen 7 7840U | `amd-pstate-epp`, `k10temp`, `amd_pmc` | Present | None |
 | Radeon 780M (Phoenix1) | `amdgpu` | Present | Check in the trial |
 | Panel, 1200x1920 portrait, 60Hz | `amdgpu`, backlight `amdgpu_bl1` | Present | Rotation, packaged |
-| Touchscreen, Goodix `GDIX1002` | `goodix_ts` | Present | Tap test |
+| Touchscreen, Goodix `GDIX1002` | `goodix_ts` | Works, ten taps by hand on 31 December 2026 | None |
 | Built-in controller, USB `045e:028e` | `xpad` | Present | Test, also after sleep |
 | Side buttons and volume, on the AT keyboard | `atkbd` | Built in | Test |
 | Motion sensor, `bmi323` | `bmi323_i2c` | Present | Profile correction, packaged |
@@ -51,7 +51,7 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 
 - eDP-1, 1200x1920 portrait at 60Hz, 94 by 151 mm (EDID). In the hand it is used as 1920x1200 landscape.
 - Mainline Linux has no rotation entry for this model, so the boot screens and console would be sideways. `video=eDP-1:panel_orientation=right_side_up` fixes that.
-- Hyprland does not read that setting. It needs `transform = 3`, the value other handhelds with this kind of panel use. **The direction is not confirmed on this device.** If the picture is upside down, it is `1`.
+- Hyprland does not read that setting. It needs `transform = 3`, confirmed on this device.
 
 ## Controller, buttons and motion
 
@@ -60,6 +60,23 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 - **Do not copy GameOS's controller profile to Omarchy.** It expects the renamed buttons, so without GameOS's extra file all four would stop working. InputPlumber's own SuiPlay0X1 profile (checked in 0.85.0 and its main branch) expects F21 to F24, and is right.
 - InputPlumber's profile is wrong about one thing: it looks for a BMI0160 or bmi260 motion sensor, and this device has a `bmi323`. The profile in `suiplay/` corrects that and uses GameOS's mounting directions for the sensor.
 - InputPlumber starts by itself on this device, through its own udev rule.
+- **Tested by hand on 31 December 2026,** in Chrome on Omarchy. Numbers are those of the browser's standard gamepad:
+
+| Control | What a program gets |
+| --- | --- |
+| A, B, X, Y | 0, 1, 2, 3 |
+| Bumpers L1, R1 | 4, 5 |
+| Triggers L2, R2 | 6, 7 |
+| View, Menu | 8, 9 |
+| Sticks pressed in, left and right | 10, 11 |
+| D-pad up, down, left, right | 12, 13, 14, 15 |
+| Sticks | Axes 0 and 1 left, 2 and 3 right. Up is negative |
+| Aya Space (F23) | 16, the Guide button |
+| LC, RC (F21, F22) | Extra buttons 710 and 708 of the Elite pad. A browser does not see them |
+| Quick Access (F24) | The key F24, which opens the Omarchy menu |
+
+- InputPlumber's own map sends Quick Access as Guide and A together, so it also pressed A in a game. `omarchy-suiplay-buttons.yaml` corrects that. RC and Aya Space were checked with simulated presses, the rest by hand.
+- While InputPlumber restarts, programs see the original Xbox 360 pad for a moment. A game has to cope with a pad that is replaced.
 
 ## Touch
 

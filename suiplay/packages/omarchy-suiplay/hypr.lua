@@ -17,4 +17,6 @@ end
 if product == "SuiPlay0X1" then
   hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2, transform = 3 })
   hl.config({ input = { touchdevice = { transform = 3, output = "eDP-1" } } })
+  -- The Quick Access button (F24), by key code: layouts name that key differently.
+  hl.bind("code:202", hl.dsp.exec_cmd("omarchy-menu toggle root"), { description = "Omarchy menu" })
 end
