@@ -1,0 +1,26 @@
+name: SuiPlay install
+
+# Runs the SuiPlay0X1 install, undo and backup commands against a disk image
+# with GameOS's partitions. Mounting one needs root, so it is done here.
+
+on:
+  push:
+    branches: [quattro]
+    paths: ["suiplay/install/**", ".github/workflows/suiplay-install.yml"]
+  pull_request:
+    paths: ["suiplay/install/**", ".github/workflows/suiplay-install.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  disk-image:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get install -y --no-install-recommends btrfs-progs dosfstools zstd
+      - run: sudo SUIPLAY_TEST_DIR=/tmp suiplay/install/test --disk-image
