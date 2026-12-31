@@ -9,6 +9,7 @@ arch=('x86_64')
 url='https://github.com/torvalds/linux'
 license=('GPL-2.0-or-later')
 depends=('dkms')
+optdepends=('linux-omarchy-headers: needed to build the driver for the Omarchy kernel')
 source=("ayaneo-ec-$_commit.c::https://raw.githubusercontent.com/torvalds/linux/$_commit/drivers/platform/x86/ayaneo-ec.c"
         'dkms.conf')
 sha256sums=('b63f098e6816ebefd28c619837276148c2b0c0af5f4139d1f3823d0ea1b70c73'

@@ -23,27 +23,37 @@ rule="$HOME/.local/state/omarchy/toggles/hypr/suiplay.lua"
 device() { printf '%s\n' "$1" >"$OMARCHY_DMI_PATH/sys_vendor"; printf '%s\n' "$2" >"$OMARCHY_DMI_PATH/product_name"; }
 rebuilds() { wc -l 2>/dev/null <"$tmp/rebuilds" || echo 0; }
 
-device "AYANEO" "AYANEO 2S"
-omarchy-hw-suiplay && fail "another handheld is not taken for a SuiPlay0X1"
-omarchy-suiplay-setup >/dev/null 2>&1 && fail "setup refuses other hardware"
-[[ ! -e $rule && ! -e $tmp/limine ]] || fail "setup changes nothing on other hardware"
+refused() {
+  device "$1" "$2"
+  omarchy-hw-suiplay && fail "$1 $2 is not taken for a SuiPlay0X1"
+  omarchy-suiplay-setup >/dev/null 2>&1 && fail "setup refuses $1 $2"
+  [[ ! -e $rule && ! -e $tmp/limine ]] || fail "setup changes nothing on $1 $2"
+}
+refused "AYANEO" "SuiPlay0X1"
+refused "Mysten Labs, Inc." "Another model"
 pass "other hardware is refused and left alone"
 
 device "Mysten Labs, Inc." "SuiPlay0X1"
 cp "$tmp/bin/omarchy-boot-rebuild" "$tmp/working-rebuild"
-printf '#!/bin/bash\nexit 1\n' >"$tmp/bin/omarchy-boot-rebuild"
-omarchy-suiplay-setup >/dev/null 2>&1 && fail "a failed boot rebuild is reported"
-[[ ! -e $tmp/limine/suiplay.conf ]] || fail "a failed boot rebuild is tried again on the next run"
-cp "$tmp/working-rebuild" "$tmp/bin/omarchy-boot-rebuild"
-pass "a failed boot rebuild leaves nothing half done"
+break_rebuild() { printf '#!/bin/bash\nexit 1\n' >"$tmp/bin/omarchy-boot-rebuild"; }
+mend_rebuild() { cp "$tmp/working-rebuild" "$tmp/bin/omarchy-boot-rebuild"; }
 
+break_rebuild
+omarchy-suiplay-setup >/dev/null 2>&1 && fail "a failed boot rebuild is reported"
+mend_rebuild
 omarchy-suiplay-setup >/dev/null
-[[ -f $rule ]] || fail "setup adds the screen rule"
+[[ $(rebuilds) == 1 ]] || fail "the next run finishes a failed rebuild" "rebuilds: $(rebuilds)"
+pass "a failed rebuild is reported, and finished by the next run"
+
+grep -q '"/usr/share/omarchy-suiplay/hypr.lua"' "$rule" || fail "setup adds the screen rule"
 grep -q 'video=eDP-1:panel_orientation=right_side_up' "$tmp/limine/suiplay.conf" || fail "setup turns the boot screens"
 omarchy-suiplay-setup >/dev/null
-[[ $(rebuilds) == 1 ]] || fail "a second run does not rebuild the boot images again" "rebuilds: $(rebuilds)"
+[[ $(rebuilds) == 1 ]] || fail "a repeat run does not rebuild again" "rebuilds: $(rebuilds)"
 pass "setup works and is safe to repeat"
 
+break_rebuild
+omarchy-suiplay-setup --remove >/dev/null 2>&1 && fail "a failed rebuild on remove is reported"
+mend_rebuild
 omarchy-suiplay-setup --remove >/dev/null
-[[ ! -e $rule && ! -e $tmp/limine/suiplay.conf && $(rebuilds) == 2 ]] || fail "remove undoes everything"
-pass "remove undoes everything"
+[[ ! -e $rule && ! -e $tmp/limine/suiplay.conf && $(rebuilds) == 2 ]] || fail "remove undoes everything" "rebuilds: $(rebuilds)"
+pass "remove undoes everything, also after a failed try"

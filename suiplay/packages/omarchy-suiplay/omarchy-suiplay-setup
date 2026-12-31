@@ -12,6 +12,9 @@ set -euo pipefail
 BOOT_GROUP=suiplay
 BOOT_PARAMS="video=eDP-1:panel_orientation=right_side_up"
 HYPR_RULE="$HOME/.local/state/omarchy/toggles/hypr/suiplay.lua"
+# Present while the boot images are behind the boot option, so a run that was
+# interrupted or failed is finished by the next one.
+PENDING="$HOME/.local/state/omarchy-suiplay/rebuild-pending"
 
 if ! omarchy-hw-suiplay; then
   echo "This is not a SuiPlay0X1. Nothing was changed." >&2
@@ -23,7 +26,16 @@ if ((EUID == 0)); then
   exit 1
 fi
 
-current=$(omarchy-boot-cmdline get "$BOOT_GROUP" 2>/dev/null || true)
+boot_option() {
+  mkdir -p "${PENDING%/*}"
+  touch "$PENDING"
+  sudo omarchy-boot-cmdline "$@"
+  sudo omarchy-boot-rebuild
+  rm -f "$PENDING"
+}
+
+# Prints nothing when the option is not set. A real error stops the script.
+current=$(omarchy-boot-cmdline get "$BOOT_GROUP")
 
 case ${1:-} in
 "")
@@ -36,26 +48,15 @@ if rule then
   rule()
 end
 LUA
-  if [[ $current != "$BOOT_PARAMS" ]]; then
-    sudo omarchy-boot-cmdline set "$BOOT_GROUP" "$BOOT_PARAMS"
-    # Take the option back if the rebuild fails, so the next run tries again.
-    if ! sudo omarchy-boot-rebuild; then
-      sudo omarchy-boot-cmdline unset "$BOOT_GROUP"
-      echo "The boot images could not be rebuilt. The boot option was taken back." >&2
-      exit 1
-    fi
+  if [[ $current != "$BOOT_PARAMS" || -e $PENDING ]]; then
+    boot_option set "$BOOT_GROUP" "$BOOT_PARAMS"
   fi
   echo "Done. Restart to turn the boot screens as well."
   ;;
 --remove)
   rm -f "$HYPR_RULE"
-  if [[ -n $current ]]; then
-    sudo omarchy-boot-cmdline unset "$BOOT_GROUP"
-    if ! sudo omarchy-boot-rebuild; then
-      sudo omarchy-boot-cmdline set "$BOOT_GROUP" "$current"
-      echo "The boot images could not be rebuilt. The boot option was put back." >&2
-      exit 1
-    fi
+  if [[ -n $current || -e $PENDING ]]; then
+    boot_option unset "$BOOT_GROUP"
   fi
   echo "Removed. Restart to finish."
   ;;

@@ -23,9 +23,12 @@ cd ../ayaneo-ec-dkms && makepkg -d
 ## Install, on a SuiPlay0X1 running Omarchy
 
 ```bash
+sudo pacman -S --needed linux-omarchy-headers
 sudo pacman -U omarchy-suiplay-*.pkg.tar.* ayaneo-ec-dkms-*.pkg.tar.*
 omarchy suiplay setup
 ```
+
+The headers come first, because without them the fan driver is silently not built.
 
 Then restart. The setup command refuses to run on any other machine.
 
