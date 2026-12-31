@@ -7,11 +7,12 @@
 | `probe` | Read-only hardware report. Run it on the device, or with `suiplay/probe user@device`. |
 | `packages/omarchy-suiplay` | Detects the device, turns the screen, and corrects the controller's motion sensor. |
 | `packages/ayaneo-ec-dkms` | Fan speed readings, until Omarchy's kernel has them. |
+| `install/` | Builds Omarchy, backs GameOS up, and installs Omarchy beside it over SSH. Start with the [runbook](install/runbook.md). |
 | `test` | Checks the device guard and the setup command. Needs no device. |
 
-## Build
+## Build the packages
 
-On any Arch or Omarchy machine:
+`install/build-image` does this by itself. On any Arch or Omarchy machine:
 
 ```bash
 cd suiplay/packages/omarchy-suiplay && makepkg -d
@@ -20,7 +21,9 @@ cd ../ayaneo-ec-dkms && makepkg -d
 
 `-d` skips the dependency check, because the packages are installed on the device and not on the build machine.
 
-## Install, on a SuiPlay0X1 running Omarchy
+## Install the packages, on a SuiPlay0X1 running Omarchy
+
+Not needed after `install/install`, which has them already.
 
 ```bash
 sudo pacman -S --needed linux-omarchy-headers

@@ -1,10 +1,11 @@
 # What this fork changes
 
-Omarchy-SuiPlay is stock [Omarchy](https://github.com/omacom/omarchy) plus support for one handheld, the SuiPlay0X1. No upstream code is changed. Only `README.md` and `AGENTS.md` have added sections.
+Omarchy-SuiPlay is stock [Omarchy](https://github.com/omacom/omarchy) plus support for one handheld, the SuiPlay0X1. No upstream code is changed. Only `README.md`, `AGENTS.md` and `.github/workflows/actions.lock` have additions.
 
 | Path | What it is |
 | --- | --- |
 | `suiplay/` | Packages and tools for the device ([guide](suiplay/README.md)) |
+| `.github/workflows/suiplay-install.yml` | Runs the install test on a disk image. `actions.lock` has one entry more for it |
 | `docs/HARDWARE.md` | What the device contains and how each part is supported |
 | `docs/proposals/OSPIP*` | The plans, reviews and progress |
 
@@ -33,6 +34,7 @@ Merge when Omarchy publishes a release, not on every commit:
 git fetch upstream --tags
 git merge <release tag>
 suiplay/test
+suiplay/install/test
 ```
 
-Conflicts should only appear in `README.md` and `AGENTS.md`. After a merge, check whether anything in the table above can be dropped.
+Conflicts should only appear in `README.md`, `AGENTS.md` and `actions.lock`. After a merge, check whether anything in the table above can be dropped.

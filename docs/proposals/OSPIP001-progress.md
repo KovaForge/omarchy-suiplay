@@ -9,8 +9,41 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | 3. `omarchy-suiplay` package | Done: reviewed and tested without the device |
 | 4. `ayaneo-ec-dkms` package | Done: reviewed and tested without the device |
 | 5. Package repository | Moved to just before wave 15 |
-| 6. Backup, install scripts, first start beside GameOS | **Next** |
+| 6. Backup, install scripts, first start beside GameOS | **Half done:** scripts written and tested without the device. Backup and first start wait for the owner |
 | 7 to 15 | Not started |
+
+## 31 December 2026, evening: the scripts of wave 6
+
+- **State of the device:** unchanged. Nothing in this sitting connected to it.
+- **Written:** `suiplay/install/` with `build-image`, `backup`, `install`, `start-once`, `undo`, a test and a [runbook](../../suiplay/install/runbook.md), and the [pre-flight file](OSPIP001-preflight.md).
+- **Next step, with the owner:** follow the runbook from the top. Everything up to and including the dry run of `install` changes nothing that stays on the device: `backup` makes two read-only snapshots and removes them. The first write needs a ticked pre-flight file and the owner's go.
+
+### Verified
+
+All of it without the device.
+
+| What | How |
+| --- | --- |
+| The build | Run in full twice: 908 packages, 9.1GB installed, 3.7GB packed, about 3 minutes once the packages are downloaded. The result was unpacked and read: accounts, SSH, Wi-Fi, services, boot options, fan driver |
+| Install and undo of that build | 58 and 9 seconds on a folder that stands in for the drive. Every GameOS file, subvolume and boot entry unchanged after each |
+| Backup, install, start-once, undo and more than 20 refusals | `suiplay/install/test`, on folders here and on a disk image with real partitions in CI |
+| The test itself | 33 guards broken on purpose, one at a time. Each made it fail, except one that has a second guard behind it. Breaking both made it fail |
+
+### Not verified until it runs on the device
+
+- That the built system starts at all. No virtual machine was used.
+- That the firmware keeps the boot order and honours the one-time start.
+- sudo, `unshare` and `systemd-inhibit` on GameOS, and that GameOS has `tar`. The scripts check for the tools before they do anything.
+- The transfer time over Wi-Fi. At the link speed in HARDWARE.md, expect 2 to 5 minutes for the install, and longer for the backup.
+
+### Learned
+
+- **Limine puts itself first by default**, and copies itself to `EFI/BOOT`, at every update of its package. `/etc/default/limine` in the build turns both off.
+- **A boot entry named "Omarchy" is deleted** by one of Omarchy's migrations, so ours is named "Omarchy SuiPlay".
+- **systemd writes a random seed to the EFI partition** of a machine that starts the way Omarchy does. The build masks that service.
+- **`omarchy boot switch` (Setup > Security > Secure Boot) must not be used here.** It can take the first place in the boot order and `EFI/BOOT`. Factory reset refuses by itself, because it needs a copy of the system that only Omarchy's own installer makes.
+- **What Omarchy assumes about encryption:** it signs in by itself because the disk password was the lock, and its password store has no password for the same reason. On this unencrypted drive, anyone with the device can read both. Its commands for disk passwords do not apply.
+- The boot image is 103MB, because it has drivers for every machine. Limine's limit is 128MB. The device builds a smaller one on its first start.
 
 ## 31 December 2026
 
