@@ -52,7 +52,12 @@ The owner's biggest fear is a device that stops working. This section overrides 
 
 1. **GameOS is not modified during the trial.** Omarchy runs from an external SSD until it is proven. Nothing on the internal drive is resized, patched or deleted before the owner decides, through the [pre-flight](#pre-flight-go-or-no-go).
 2. **GameOS stays the default** until Omarchy has had at least a week of real use and the owner changes it.
-3. **A failed start falls back by itself.** GameOS stays first in the firmware's boot order, and Omarchy is only ever armed for the next start (`efibootmgr --bootnext`). A healthy Omarchy session arms the following start. A start that hangs or crashes has used up its one turn, so the next power cycle opens GameOS. This needs no rescue and no keyboard. Whether this firmware honours it is tested in wave 8.
+3. **A failed start falls back by itself.** GameOS stays first in the firmware's boot order, and Omarchy only ever gets the next start (`efibootmgr --bootnext`). A start that hangs or crashes has used up its one turn, so the next power cycle opens GameOS, with no rescue and no keyboard.
+   - **Until the owner changes the default,** Omarchy starts only when someone picks "Restart to Omarchy". An ordinary power-on opens GameOS.
+   - **Once the owner makes Omarchy the default,** each clean shutdown or restart of Omarchy arms the following start. It is not armed at login, so a session that starts well and then keeps crashing also falls back.
+   - Arming finds the Omarchy entry by its partition, refuses if GameOS is not first in the order, and reads the setting back. "Restart to GameOS" clears it.
+   - **Known limit:** nothing in GameOS can start Omarchy. Going back needs the firmware's boot menu, and possibly a USB keyboard.
+   - Whether this firmware honours the setting is tested in wave 8, including after a GameOS update.
 4. **Recovery is rehearsed first.** A backup is made, checked and read back before the first write to the internal drive. Removing Omarchy and starting GameOS is tested, not assumed.
 5. **Every internal write is on a list and shown first.** The scripts refuse to run on the wrong device, on battery, without a checked backup, or with an unchecked pre-flight item.
 6. **No opening the device, no firmware flashing.** Wallet, account and calibration data are never read or moved.
@@ -182,6 +187,9 @@ Settings that matter for the internal install:
 
 - Set `omarchy_install.boot.loader` to `limine`. systemd-boot would be unable to list GameOS, so `omarchy-boot-switch` must not be run on this device. The Windows Boot Manager entry is a firmware stub that points at no disk, so check that the installer does not take it for a real Windows.
 - Start the new system with a one-time boot selection, as in the [safety guarantee](#safety-guarantee). If it fails, the next power cycle returns to GameOS.
+- **Omarchy's boot loader puts itself first by default, which would defeat the fall back.** Set `UEFI_BOOT_ORDER=last` for `limine-install`, and before the first restart after any install, external or internal, check the order and put GameOS first.
+- Never run Omarchy's factory reset on this device, because it also puts Limine first.
+- Leave hibernation off. Waking from it would use up the armed start.
 - Check whether GameOS updates or a factory reset change the boot order.
 
 The USB stick stays with the device as the recovery tool. A device that does not boot cannot be repaired over SSH.

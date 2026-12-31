@@ -6,8 +6,8 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | --- | --- |
 | 1. Documents and check script | Done |
 | 2. Recon | Done, except five checks that need someone holding the device |
-| 3. `omarchy-suiplay` package | Built and tested without the device |
-| 4. `ayaneo-ec-dkms` package | Built and tested without the device |
+| 3. `omarchy-suiplay` package | Done: reviewed and tested without the device |
+| 4. `ayaneo-ec-dkms` package | Done: reviewed and tested without the device |
 | 5. Package repository | Moved to just before wave 15 |
 | 6. Omarchy on the external SSD | **Next. Waiting for hardware** |
 | 7 to 15 | Not started |
@@ -16,7 +16,7 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 
 - **Last finished wave:** 4.
 - **State of the device:** stock GameOS. The only change ever made to it is one SSH key added for the development machine. To undo that, remove its line from `~/.ssh/authorized_keys` on the device.
-- **Next step:** wave 6. Write the current Omarchy ISO to the USB stick, start the SuiPlay from it, and install to the external SSD only. Before confirming the disk in the installer, check its size and name: the internal drive is a 476.9GB NVMe (`nvme0n1`) and must not be selected.
+- **Next step:** wave 6. Write the current Omarchy ISO to the USB stick, start the SuiPlay from it, and install to the external SSD only. Before confirming the disk in the installer, check its size and name: the internal drive is a 476.9GB NVMe (`nvme0n1`) and must not be selected. **Before the first restart,** check `efibootmgr`: GameOS (named "Fedora") must be first in the boot order. Omarchy's installer may have put itself first.
 - **Waiting on the owner:** a USB-C SSD, a USB stick (8GB or more), a USB-C hub with power input, and a USB keyboard. Someone has to hold the device for wave 6.
 
 ### Verified
