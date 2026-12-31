@@ -22,6 +22,8 @@ if product == "SuiPlay0X1" then
   hl.bind("code:202", hl.dsp.exec_cmd("if [ \"$(omarchy-shell lock isLocked)\" = true ]; then busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true; else omarchy-menu toggle root; fi"), { locked = true, description = "Omarchy menu" })
 
   -- RC (F22) shows or hides that keyboard, also on the lock screen.
+  -- Omarchy reads the same key as "touchpad on", which this device does not have.
+  hl.unbind("XF86TouchpadOn")
   hl.bind("code:200", hl.dsp.exec_cmd("osk='sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0'; case $(busctl --user get-property $osk Visible) in 'b true') show=false ;; *) show=true ;; esac; busctl --user call $osk SetVisible b $show"), { locked = true, description = "On-screen keyboard" })
 
   -- The on-screen keyboard (squeekboard, namespace "osk") is shown above the lock
