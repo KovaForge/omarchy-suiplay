@@ -104,7 +104,7 @@ They are not part of the pad. The firmware sends them as keys on the AT keyboard
 | LC | F21 | Extra pad button | The same. Omarchy does nothing with it |
 | RC | F22 | Extra pad button | F22, which shows or hides the on-screen keyboard, also on the lock screen. Tried with simulated presses on the desktop only |
 | Sui button | F23 | Guide | The same. InputPlumber calls it Aya Space |
-| Quick Access | F24 | Guide and A together | F24, which opens and closes the Omarchy menu |
+| Quick Access | F24 | Guide and A together | F24, which opens and closes the Omarchy menu. Over a full screen app it offers to close that app first, if the owner's menu file has a `fullscreen` entry |
 
 - Guide and A together also pressed A in whatever was open. `omarchy-suiplay-buttons.yaml` corrects that, and `hypr.lua` binds the key (`code:202`, which is 194 plus 8).
 - **The D-pad and A do not work in the menu yet.** The menu knows arrows, Enter and Escape, and InputPlumber can switch the pad to those while the menu is open. But InputPlumber 0.85.0 does not let go of a held key when the profile changes (`schedule_clear_state` does nothing for its keyboard), so choosing with A could leave Enter pressed. Read in its code, not reproduced.
