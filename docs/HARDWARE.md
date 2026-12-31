@@ -217,3 +217,60 @@ scratch. The one item to watch is fan control: if the AYANEO EC
 map on this board differs, it moves from incorporating to
 programming, and the pre-flight checklist catches that before any
 point of no return.
+
+## Closing the two gaps
+
+### Fan control
+
+The driver already exists and is mainline: `ayaneo-ec`, merged for
+Linux 7.1, by Antheas Kapenekakis, the same author as the
+InputPlumber SuiPlay profile. It provides hwmon fan speed and PWM
+control, battery charge limits, and controller power control over
+the ACPI-mapped EC, and all AYANEO devices with that EC use the
+same registers: PWM enable 0x4A, PWM 0x4B, fan speed 0x76. The
+AYANEO 2 and 2S, this device's siblings, are in its DMI table, and
+a December 2026 stable patch adds 2S charge control.
+
+Why it does not load here: the module is even built in the stock
+GameOS kernel (`CONFIG_AYANEO_EC=m`, verified on device), but the
+driver binds by DMI board name, and this board reports
+`SuiPlay0X1`, which is not in the table. That is the whole gap.
+
+Plan, in order:
+
+1. Carry a one-entry DMI patch in this fork: board name
+   SuiPlay0X1 with the fan quirk, charge-limit quirk only if
+   verified. Same shape as the upstream 2S patch.
+2. Verify on hardware before trusting it: load the module, read
+   fan RPM, set PWM steps, watch RPM and temperatures respond,
+   confirm auto mode restores EC control, test across suspend and
+   resume. Evidence recorded in the pre-flight file.
+3. Ship it in the OSP kernel package, and send the DMI entry
+   upstream so the patch can be dropped when it merges.
+4. Fallback if the EC map differs on this board: read-only EC
+   probing first, REA on the stock binaries that talk to the EC,
+   and only then write code. Fan stays on EC auto control in the
+   meantime, which is how the device already runs today, so the
+   worst case is no manual fan curve, not an overheating device.
+
+### TDP control
+
+No driver to write. Two existing paths, OSP packages the first
+and watches the second:
+
+1. **ryzenadj**, the standard tool for AMD APU power limits,
+   proven on 7840U handhelds including the AYANEO 2S, with
+   existing device presets. OSP packages it, applies conservative
+   limits per power source, battery cap lower than mains, and
+   reapplies after resume, because SMU settings do not always
+   survive suspend. Verification is reading limits back and
+   watching package power under load, recorded in pre-flight.
+2. **AMD DPTCi kernel driver**, an RFC series exposing STAPM,
+   fast and slow PPT, and skin temperature limits through the
+   firmware-attributes sysfs ABI with per-device safety tiers.
+   Cleaner long term, not yet mainline. When it lands, OSP
+   switches and drops the ryzenadj dependency.
+
+Guardrails either way: limits stay inside the 7840U handheld
+envelope, thermal throttling remains the backstop, and no TDP
+setting is applied that has not been measured on this unit.
