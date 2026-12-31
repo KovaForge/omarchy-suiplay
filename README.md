@@ -31,11 +31,13 @@ the device. OSP fixes that properly, not with a workaround:
   provisioning from your phone, then account creation with optional
   GitHub sign-in that imports your SSH keys, so game push works
   immediately. No typing passwords with a controller.
-- **Safe to install.** Dual boot beside GameOS, installed in place
-  over SSH with no USB media required, GameOS kept as fallback.
-  Every irreversible step goes through a starship-style go / no-go
-  pre-flight checklist: backups proven, drivers verified in the
-  target system, boot fallback tested, owner gives the final go.
+- **Safe to install.** Proven on an external USB-C SSD first while
+  GameOS stays untouched on the internal drive, then installed into
+  its own btrfs subvolume beside GameOS once the trial passes. A USB
+  stick is required for full backup and recovery. Every irreversible
+  step goes through a starship-style go / no-go pre-flight checklist:
+  backups proven, drivers verified in the target system, boot
+  fallback tested, owner gives the final go.
 - **Mastered, not merely booting.** Done means controller, panel,
   Wi-Fi, audio, suspend, fan control, on-screen keyboard, and real
   games all working end to end on the hardware, verified on the
@@ -60,30 +62,49 @@ GameOS (Fedora 43, kernel 6.19.8 Nobara build, rpm-ostree/bootc).
 | GPU | AMD Radeon 780M (Phoenix1), amdgpu |
 | RAM | 16GB LPDDR5X, about 14GiB usable, 29.8G zram swap |
 | Storage | 512GB NVMe, Phison PS5021-E21, DRAM-less, PCIe 4 |
-| Display | 7 inch, native 1200x1920 portrait panel, landscape in use, modes include 1080x1920 and 800x1280 |
-| Touch | Goodix capacitive touchscreen |
-| Controller | Built-in pad is a Nintendo Pro Controller internally, remapped by InputPlumber to Xbox-style, plus bmi323 gyro IMU, extra keys F15 to F18 and volume |
-| Wi-Fi / Bluetooth | Intel AX210, Wi-Fi 6E, iwlwifi |
-| Audio | AMD ACP coprocessor and Ryzen HD Audio |
-| Battery | 49.1Wh design, about 96 percent health on the test unit, about 10W draw at the desktop |
-| Ports | USB4 / Thunderbolt on both sides, USB-C |
+| Display | 7 inch, native 1200x1920 portrait panel, landscape in use, modes include 1080x1920 and 800x1280; backlight `amdgpu_bl1` |
+| Touch | Goodix `GDIX1002` on `Goodix-TS`, 800x1280 coordinates, 5 touch slots; InputPlumber rotates it right |
+| Controller | Built-in pad is a USB Xbox 360 pad (`045e:028e`) on `xpad`, plus a `bmi323` gyro IMU, extra keys F15 to F18 and volume; InputPlumber's SuiPlay profile exposes an Xbox Elite pad |
+| Wi-Fi / Bluetooth | Intel AX210, Wi-Fi 6E, `iwlwifi` and `btusb` |
+| Audio | AMD ACP coprocessor, HDMI audio, and Realtek ALC269VC (`1f66:0103`) for speaker, headphones and mic |
+| microSD | Realtek RTS525A reader bound to `rtsx_pci` and `rtsx_pci_sdmmc` (`mmc0`); card not yet tested |
+| Battery | 49.1Wh design, about 96 percent health on the test unit, about 10W draw at the desktop; no charge threshold |
+| Ports | USB4 / Thunderbolt on both sides, USB-C; both controllers bound, dock and DisplayPort untested |
+| Security | TPM 2.0 (`MSFT0101`, `tpm_crb`), PCRs readable |
 | Firmware | UEFI, Secure Boot disabled, Setup Mode, removable and network boot entries present |
 | Identity | DMI `sys_vendor` Mysten Labs, Inc., `product_name` SuiPlay0X1, BIOS 2.19_S20 |
 
+Omarchy's 7.3.6 kernel has the driver and firmware for every device
+listed above. The gaps are the fan driver, the panel rotation quirk
+and hardware tests on Omarchy, listed in the
+[driver inventory](docs/proposals/OSPIP001-omarchy-suiplay.md#driver-inventory).
+
 Notes that shape the design:
 
-- No microSD slot is visible from Linux. Removable installs go on
-  a USB-C SSD or stick, and the primary install path needs neither:
-  in place over SSH, dual boot beside GameOS.
+- The microSD reader is present, but no card has been tested yet.
+  Removable installs go on a USB-C SSD or stick; recovery also needs
+  a USB stick.
 - Stock partition layout: 600M EFI, 1G ext4 `/boot`, and one large
   btrfs partition holding root and home subvolumes. OSP installs
   into its own subvolume with its own boot entry; GameOS keeps
   basic space and OSP takes the rest.
-- No fan or PWM hwmon is exposed under stock GameOS, so fan
-  control needs the AYANEO EC driver carried by this fork.
-- InputPlumber already ships a SuiPlay0X1 profile upstream
-  (`24-playtron-suiplay0x1_v2.yaml`), matching on DMI product name
-  and vendor. OSP pins and verifies it rather than reinventing it.
+- No fan or PWM hwmon is exposed under stock GameOS 6.19.8, and
+  Omarchy's 7.3.6 `ayaneo-ec` has no SuiPlay match. Fan speed needs
+  `ayaneo-ec` from Linux 7.5 built with DKMS until Omarchy ships
+  7.5; until then the device's own automatic EC control stays in
+  charge.
+- Playtron ships the SuiPlay0X1 InputPlumber profile
+  (`24-playtron-suiplay0x1_v2.yaml`, MIT), matching on DMI and
+  handling the touchscreen orientation, BMI323 motion and side
+  keys. OSP carries it and must validate it against Arch's
+  InputPlumber 0.85.0 (GameOS runs 0.81.0).
+- Audio uses the generic ALC269VC autoconfig on GameOS, with no
+  SuiPlay-specific quirk or UCM. Speaker, headphones and microphone
+  still need testing on Omarchy.
+- Only `s2idle` suspend is available. On GameOS the internal
+  controller's USB port sometimes fails its resume reset and
+  re-enumerates a moment later. Ten suspend and resume cycles are a
+  trial gate.
 - The stock launcher, playserve, is an unstripped 82MB binary with
   plugins for Epic, GOG, local games, and Steam. Local games
   sideload from `~/.local/share/playtron/apps/local/` with a
@@ -91,12 +112,12 @@ Notes that shape the design:
 
 ## Status
 
-Proposal and recon phase. OSPIP001 and OSPIP002 are written,
-hardware recon is recorded, decisions are settled, and the
-implementation brief is ready. Next step is the Opus review of
-OSPIP001 required by the brief, then implementation: hardware
-detection, quirk script, dual boot install path, sessions,
-first-run setup, and game onboarding.
+Proposal and recon phase. OSPIP001 and OSPIP002 are reviewed,
+hardware and driver recon is recorded, decisions are settled, and
+the work is split into 15 resumable waves. Next step is wave 1
+(documents and a read-only check script). Hardware bring-up happens
+on an external USB-C SSD first; the internal install starts only
+after the trial passes, on a fresh quota with the owner present.
 
 ---
 
