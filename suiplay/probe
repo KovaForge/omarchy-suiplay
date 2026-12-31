@@ -31,7 +31,8 @@ for module in amdgpu goodix_ts xpad bmi323_i2c iwlwifi btusb snd_hda_intel rtsx_
 done
 
 section "Input devices"
-sed -n 's/^N: Name="\(.*\)"$/\1/p' /proc/bus/input/devices | sort
+# Bluetooth devices (bus 5) are left out: their names can name their owner.
+awk -F'"' '/^I:/ { bluetooth = /Bus=0005/ } /^N:/ && !bluetooth { print $2 }' /proc/bus/input/devices | sort
 
 section "Motion sensor"
 cat /sys/bus/iio/devices/iio:device*/name 2>/dev/null || echo "none"
@@ -51,7 +52,8 @@ for hwmon in /sys/class/hwmon/hwmon*; do
 done
 
 section "Power"
-for supply in /sys/class/power_supply/*; do
+# Only the built-in ones: a Bluetooth controller's battery is named by address.
+for supply in /sys/class/power_supply/{A,BAT}*; do
   for field in online status capacity power_now; do
     [[ -r $supply/$field ]] && echo "${supply##*/} $field: $(cat "$supply/$field" 2>/dev/null)"
   done
@@ -73,5 +75,9 @@ section "Security chip"
 value "tpm version" /sys/class/tpm/tpm0/tpm_version_major
 
 section "Start-up entries"
-efibootmgr 2>/dev/null | sed -E 's/\t.*//; s/HD\(.*//' || echo "efibootmgr not available"
+# Other labels can carry a disk's serial number or a network card's address.
+efibootmgr 2>/dev/null | awk -F'\t' '
+  !/^Boot[0-9A-F]{4}/ { print; next }
+  { known = match($1, /Fedora|Windows Boot Manager|Limine|Omarchy( Boot)?|UEFI:(CD\/DVD Drive|Removable Device|Network Device)/)
+    print substr($1, 1, 9), known ? substr($1, RSTART, RLENGTH) : "other" }'
 exit 0
