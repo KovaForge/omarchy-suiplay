@@ -35,14 +35,18 @@ Nothing has been sent yet. Each is tested on the device first.
 
 ## Syncing with upstream
 
-Merge when Omarchy publishes a release, not on every commit:
+Merge `upstream/quattro`, the branch this fork follows. Do it before starting new work, not on every commit. Omarchy's release tags are cut from branches of their own, so do not merge a tag.
+
+On GitHub, **Sync fork > Update branch** does the same. Never use **Discard commits** there: it deletes everything this fork adds.
 
 ```bash
-git fetch upstream --tags
-git merge <release tag>
+git fetch upstream
+git merge upstream/quattro
 suiplay/test
 suiplay/test-touch
 suiplay/install/test
 ```
 
 Conflicts should only appear in `README.md`, `AGENTS.md`, `actions.lock` and `test.yml`. After a merge, check whether anything in the table above can be dropped.
+
+A merge here does not change a SuiPlay. The device gets Omarchy from Omarchy's own packages, and only `omarchy-suiplay` from this fork. Before the device moves to a new Omarchy release, check that the three shell patches still fit it, because `omarchy-suiplay-shell` leaves out a patch for a file it does not know. Without the lock screen patch, one wrong password leaves no on-screen keyboard.
