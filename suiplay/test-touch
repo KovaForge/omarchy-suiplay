@@ -1,0 +1,68 @@
+#!/bin/bash
+
+# Checks the touch part of the package without a SuiPlay0X1: the command that
+# patches Omarchy's shell, on copies, and what the package installs.
+
+set -euo pipefail
+
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../test/shell.d/base-test.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+package="$ROOT/suiplay/packages/omarchy-suiplay"
+export OMARCHY_DMI_PATH="$tmp/dmi" OMARCHY_SUIPLAY_SHELL="$tmp/shell" OMARCHY_SUIPLAY_PATCHES="$package" PATH="$package:$PATH"
+mkdir -p "$tmp"/{dmi,shell,stock}
+device() { printf 'Mysten Labs, Inc.\n' >"$tmp/dmi/sys_vendor"; printf '%s\n' "$1" >"$tmp/dmi/product_name"; }
+files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml)
+
+# This branch can be ahead of the Omarchy release that the patches are for. Then
+# point SUIPLAY_STOCK_SHELL at that release's shell to test the patching too. The
+# disk image build always does it, on the release itself.
+stock=${SUIPLAY_STOCK_SHELL:-$ROOT/shell}
+for file in "${files[@]}"; do
+  install -Dm644 "$stock/$file" "$tmp/stock/$file"
+done
+reset() { rm -rf "$tmp/shell"; cp -r "$tmp/stock" "$tmp/shell"; }
+same() { diff -r "$tmp/stock" "$tmp/shell" >/dev/null; }
+sums() { omarchy-suiplay-shell status | grep -c ": $1" || true; }
+
+reset
+device "Another model"
+omarchy-suiplay-shell apply
+same || fail "another computer is left alone"
+pass "another computer is left alone"
+
+device "SuiPlay0X1"
+if [[ $(sums stock) == "${#files[@]}" ]]; then
+  omarchy-suiplay-shell apply >/dev/null
+  [[ $(sums patched) == "${#files[@]}" ]] || fail "all patches go in" "$(omarchy-suiplay-shell status)"
+  cp -r "$tmp/shell" "$tmp/patched"
+  omarchy-suiplay-shell apply
+  diff -r "$tmp/patched" "$tmp/shell" >/dev/null || fail "a repeat run changes nothing"
+  omarchy-suiplay-shell remove >/dev/null
+  same || fail "remove brings the stock files back"
+  pass "the patches go in once and come out clean"
+else
+  echo "not tested: patching, because this Omarchy is not the release the patches are for"
+fi
+
+reset
+echo "// a newer Omarchy" >>"$tmp/shell/${files[0]}"
+cp "$tmp/shell/${files[0]}" "$tmp/newer"
+omarchy-suiplay-shell apply >/dev/null 2>"$tmp/said"
+cmp -s "$tmp/newer" "$tmp/shell/${files[0]}" || fail "a file from another Omarchy version is left alone"
+grep -q "${files[0]}" "$tmp/said" || fail "a patch that is not added is reported"
+omarchy-suiplay-shell remove >/dev/null
+cmp -s "$tmp/newer" "$tmp/shell/${files[0]}" || fail "remove leaves a file from another version alone"
+pass "a file from another Omarchy version is left alone and reported"
+
+# Above the lock, only the keyboard. In the lock itself, only when its field is on.
+[[ $(grep -c 'above_lock' "$package/hypr.lua") == 1 ]] && grep -q 'namespace = "^osk$" }, above_lock = 2' "$package/hypr.lua" ||
+  fail "only the keyboard is shown above the lock screen"
+changed=$(grep '^[-+] ' "$package/lock-keyboard.patch" | grep -v '^+ *//' | tr -s ' ')
+[[ $changed == "- enabled: root.inputEnabled && !root.authenticatingPassword
+- readOnly: root.authenticatingPassword
++ enabled: root.inputEnabled" ]] || fail "the lock screen patch only keeps the password field on" "$changed"
+! grep -q 'show_prefs' "$package/us_wide.yaml" || fail "the keyboard has no key that opens a menu"
+pass "only the keyboard is above the lock screen, which only keeps its field on"

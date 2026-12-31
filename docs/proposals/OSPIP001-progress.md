@@ -14,6 +14,26 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | 13. Omarchy becomes the default | **Done early,** at the owner's request. The checks of waves 7 to 12 are still to do |
 | 14 and 15 | Not started |
 
+## 31 December 2026, night: keyboard and unlocking by touch
+
+- **State of the device:** unchanged. This is not installed on it yet.
+- **Next step:** install `omarchy-suiplay` 0.1.0-6, restart, and unlock by hand with a keyboard plugged in as the way back.
+
+Tested by simulated taps on a hidden 960x600 desktop, with the device's Hyprland version and Omarchy shell:
+
+| What | Result |
+| --- | --- |
+| Unlock with the right password | Works |
+| Three wrong passwords, then the right one | Works. Before the lock screen patch, one wrong password left no keyboard and no way in |
+| Keyboard program stopped while locked, and started again | Stays locked, and the keyboard comes back |
+| Quick Access command while locked | Brings the keyboard back, and does not open the menu |
+| Wi-Fi password in the panel | Typed whole. The panel stays above the keyboard |
+| Menu forward, back and close; notification swipe | Work |
+
+- **Not tested:** real fingers, the Quick Access button itself on the lock screen, the service under systemd, and the keyboard after sleep.
+- **Rotation:** `touchdevice.transform` turns the touch device itself, so the lock screen and the keyboard get the same turn as the desktop. From Hyprland's code, not tried on the device.
+- **Changed on this device only:** fcitx5 does not start, because one session can have only one input method. Languages that need it cannot be typed.
+
 ## 31 December 2026, night: Omarchy is the default
 
 - **State of the device:** Omarchy runs and is the default. GameOS is first in the boot order, and Omarchy books its own next start.

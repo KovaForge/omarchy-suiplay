@@ -1,27 +1,46 @@
 pkgname=omarchy-suiplay
 pkgver=0.1.0
-pkgrel=5
-pkgdesc='Screen and controller support for the SuiPlay0X1 handheld on Omarchy'
+pkgrel=6
+pkgdesc='Screen, touch and controller support for the SuiPlay0X1 handheld on Omarchy'
 arch=('any')
 url='https://github.com/KovaForge/omarchy-suiplay'
-# The commands are MIT, the controller profile comes from InputPlumber.
+# The commands and patches are MIT. The controller profile comes from
+# InputPlumber, and the keyboard layout from squeekboard.
 license=('MIT' 'GPL-3.0-or-later')
-depends=('omarchy' 'inputplumber')
+depends=('omarchy' 'inputplumber' 'patch' 'squeekboard')
+install=omarchy-suiplay.install
 optdepends=('ayaneo-ec-dkms: fan speed readings')
 source=('omarchy-hw-suiplay'
         'omarchy-suiplay-default'
         'omarchy-suiplay-default.service'
+        'omarchy-suiplay-fcitx5.conf'
+        'omarchy-suiplay-keyboard.service'
         'omarchy-suiplay-setup'
+        'omarchy-suiplay-shell'
+        'omarchy-suiplay-shell.hook'
+        'omarchy-suiplay.gschema.override'
+        'lock-keyboard.patch'
+        'notification-swipe.patch'
+        'panel-keyboard.patch'
+        'us_wide.yaml'
         'hypr.lua'
         '24-omarchy-suiplay.yaml'
         'omarchy-suiplay-buttons.yaml'
         'LICENSE')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
-  install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-setup omarchy-suiplay-default
+  install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-setup omarchy-suiplay-default omarchy-suiplay-shell
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" omarchy-suiplay-default.service
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" omarchy-suiplay-keyboard.service
+  install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+  ln -s ../omarchy-suiplay-keyboard.service -t "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+  install -Dm644 omarchy-suiplay-fcitx5.conf "$pkgdir/usr/lib/systemd/user/omarchy-fcitx5.service.d/omarchy-suiplay.conf"
+  install -Dm644 omarchy-suiplay.gschema.override "$pkgdir/usr/share/glib-2.0/schemas/90_omarchy-suiplay.gschema.override"
+  install -Dm644 omarchy-suiplay-shell.hook "$pkgdir/usr/share/libalpm/hooks/omarchy-suiplay-shell.hook"
   install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay" hypr.lua
+  install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay/patches" lock-keyboard.patch notification-swipe.patch panel-keyboard.patch
+  install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay/keyboards" us_wide.yaml
   install -Dm644 -t "$pkgdir/usr/share/inputplumber/devices" 24-omarchy-suiplay.yaml
   install -Dm644 -t "$pkgdir/usr/share/inputplumber/capability_maps" omarchy-suiplay-buttons.yaml
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE

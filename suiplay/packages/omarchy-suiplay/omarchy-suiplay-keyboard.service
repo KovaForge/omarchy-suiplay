@@ -1,0 +1,22 @@
+[Unit]
+Description=On-screen keyboard of the SuiPlay0X1
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+# Without a keyboard the lock screen cannot be opened by touch: never give up.
+StartLimitIntervalSec=0
+
+[Service]
+Type=dbus
+BusName=sm.puri.OSK0
+ExecCondition=/usr/bin/omarchy-hw-suiplay
+Environment=SQUEEKBOARD_KEYBOARDSDIR=/usr/share/omarchy-suiplay/keyboards
+ExecStart=/usr/bin/squeekboard
+# A keyboard that starts again while the screen is locked does not see the
+# password field, so it has to be told to show itself.
+ExecStartPost=-/bin/bash -c '[[ $$(omarchy-shell lock isLocked) != true ]] || busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true'
+Restart=always
+RestartSec=1
+
+[Install]
+WantedBy=graphical-session.target

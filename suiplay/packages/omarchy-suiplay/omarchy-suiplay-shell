@@ -1,0 +1,69 @@
+#!/bin/bash
+
+# omarchy:summary=Make Omarchy's panels and notifications work by touch, or undo it
+# omarchy:args=<apply|remove|status>
+# omarchy:hidden=true
+
+# Three small patches for Omarchy's own shell, until Omarchy has its own fixes.
+# A patch goes in only when the file is exactly the one it was made for: after an
+# Omarchy update that changed it, the stock file stays and this says so.
+
+set -euo pipefail
+
+shell=${OMARCHY_SUIPLAY_SHELL:-/usr/share/omarchy/shell}
+patches=${OMARCHY_SUIPLAY_PATCHES:-/usr/share/omarchy-suiplay/patches}
+# Patch, file, and the file's checksum in Omarchy 4.6.3
+known=(
+  "lock-keyboard plugins/lock/LockView.qml 24b0833d34db9e6b21dc83460c31ddd011f7ac7ae2ddf8257d03e641bfb929bd"
+  "panel-keyboard Ui/KeyboardPanel.qml 083480613764e8342c254cfab8a4efd7e882b835e3b3717292b96e79989fda82"
+  "notification-swipe plugins/notifications/Toast.qml ff642d710e740de9ba6a2bd601b6319afa44d04f3af21c8dcc580e00b6f690aa"
+)
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Leaves the stock file in $work/stock. Fails for a file this does not know.
+find_state() {
+  local patch=$1 file=$2 sum=$3
+  state=unknown
+  [[ -f $file ]] || return 0
+  cp "$file" "$work/stock"
+  if [[ $(sha256sum <"$work/stock") == "$sum  -" ]]; then
+    state=stock
+  elif patch -sfR -F0 "$work/stock" "$patches/$patch.patch" >/dev/null 2>&1 &&
+    [[ $(sha256sum <"$work/stock") == "$sum  -" ]]; then
+    state=patched
+  fi
+}
+
+# In one step, so the shell never reads half a file.
+replace() {
+  install -m 644 "$work/$1" "$2.suiplay-new"
+  mv -f "$2.suiplay-new" "$2"
+}
+
+action=${1:-}
+[[ $action == @(apply|remove|status) ]] || { echo "Usage: omarchy-suiplay-shell <apply|remove|status>" >&2; exit 2; }
+# The package may be installed on another computer: nothing is changed there.
+[[ $action != apply ]] || omarchy-hw-suiplay || exit 0
+
+for entry in "${known[@]}"; do
+  read -r patch name sum <<<"$entry"
+  file=$shell/$name
+  find_state "$patch" "$file" "$sum"
+  case $action:$state in
+  apply:stock)
+    patch -sf -F0 -o "$work/new" "$work/stock" "$patches/$patch.patch"
+    replace new "$file"
+    echo "$patch: added"
+    ;;
+  remove:patched)
+    replace stock "$file"
+    echo "$patch: removed"
+    ;;
+  apply:unknown)
+    echo "$patch: not added, because this Omarchy version changed $name. Update omarchy-suiplay." >&2
+    ;;
+  status:*) echo "$patch: $state" ;;
+  esac
+done

@@ -1,0 +1,11 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = omarchy
+Target = omarchy-suiplay
+
+[Action]
+Description = Making Omarchy's panels work by touch...
+When = PostTransaction
+Exec = /usr/bin/omarchy-suiplay-shell apply

@@ -190,6 +190,10 @@ LIMINE
   as_user env PATH=/tmp/suiplay:/usr/share/omarchy/bin:/usr/bin OMARCHY_DMI_PATH=/tmp/suiplay \
     OMARCHY_BOOT_LIMINE_DROPINS=/tmp/suiplay/limine omarchy-suiplay-setup
   install -m 644 /target/tmp/suiplay/limine/suiplay.conf /target/etc/limine-entry-tool.d/suiplay.conf
+  in_target env OMARCHY_DMI_PATH=/tmp/suiplay omarchy-suiplay-shell apply
+  if in_target omarchy-suiplay-shell status | grep -v ': patched$'; then
+    die "a touch patch does not fit this Omarchy release"
+  fi
 
   step "Building the boot image"
   # Without autodetect and kms, which would pick what this machine needs. The

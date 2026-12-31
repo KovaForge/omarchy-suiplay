@@ -1,0 +1,40 @@
+--- a/plugins/notifications/Toast.qml
++++ b/plugins/notifications/Toast.qml
+@@ -65,6 +65,11 @@
+   // The card's only duration: crossfades inside its own edges.
+   readonly property int fade: Style.duration(150)
+ 
++  // Omarchy-SuiPlay: a finger cannot hover or right-click, so a sideways
++  // swipe closes the card. A shorter one springs back, and a tap opens it.
++  property real swipe: 0
++  transform: Translate { x: card.swipe }
++
+   signal expired()
+   signal activated()
+   signal dismissed()
+@@ -641,7 +646,25 @@
+       acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
+       cursorShape: Qt.PointingHandCursor
+ 
++      // The card moves with the finger, so positions are taken from the deck.
++      property real pressX: 0
++      property bool swiped: false
++      preventStealing: true
++      onPressed: function(mouse) { swiped = false; pressX = mapToItem(card.parent, mouse.x, 0).x }
++      onPositionChanged: function(mouse) {
++        var dx = mapToItem(card.parent, mouse.x, 0).x - pressX
++        if (Math.abs(dx) >= Style.space(12)) swiped = true
++        if (swiped) card.swipe = dx
++      }
++      onReleased: {
++        var far = Math.abs(card.swipe) >= card.width / 4
++        card.swipe = 0
++        if (far) card.dismissed()
++      }
++      onCanceled: card.swipe = 0
++
+       onClicked: function(mouse) {
++        if (swiped) return
+         if (mouse.button === Qt.LeftButton) card.activated()
+         else card.dismissed()
+       }

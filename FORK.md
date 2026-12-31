@@ -18,6 +18,9 @@ A device gets Omarchy itself from Omarchy's own packages, so a change to `bin/`,
 | --- | --- | --- | --- |
 | Fan driver `ayaneo-ec` | Linux, merge commit `47c288728a64` for 7.5 (GPL-2.0-or-later) | Nothing | Omarchy's kernel is 7.5, or carries the SuiPlay0X1 entry |
 | Controller profile | InputPlumber 0.85.0, `50-suiplay_0x1.yaml` (GPL-3.0) | Motion sensor name and mounting directions | InputPlumber has the correction |
+| Three small shell patches: lock screen, panels, notifications | This fork | Added when the package is installed, and only to the exact files of Omarchy 4.6.3 | Omarchy's shell works by touch, or Qt asks for the keyboard again after a wrong password |
+| Rule that shows the keyboard above the lock screen | Omamobile, `phone.lua` | Nothing | Omarchy has an on-screen keyboard |
+| Keyboard layout `us_wide.yaml` | squeekboard 1.43.1 (GPL-3.0) | A comma instead of the key that opens the keyboard settings | squeekboard can hide that key |
 | Map of the four extra buttons | InputPlumber 0.85.0, `ayaneo_type7.yaml` (GPL-3.0) | Quick Access is the key F24 instead of Guide and A | Never, unless Omarchy wants another button |
 
 ## Could go upstream
@@ -25,6 +28,8 @@ A device gets Omarchy itself from Omarchy's own packages, so a change to `bin/`,
 Nothing has been sent yet. Each is tested on the device first.
 
 - **InputPlumber:** the motion sensor correction.
+- **Qt:** a text field that goes off and on with the same content sends `enable` without `commit`, so no on-screen keyboard comes back (`QWaylandTextInputv3::enableSurface`, seen in the protocol trace).
+- **Omarchy:** panels that stay above an on-screen keyboard, and closing a notification with a swipe.
 - **Linux:** a screen rotation entry for the SuiPlay0X1. That would replace the kernel option.
 - **Omarchy's kernel:** the seven-line SuiPlay0X1 fan entry from 7.5. That would replace the DKMS package.
 
@@ -36,6 +41,7 @@ Merge when Omarchy publishes a release, not on every commit:
 git fetch upstream --tags
 git merge <release tag>
 suiplay/test
+suiplay/test-touch
 suiplay/install/test
 ```
 

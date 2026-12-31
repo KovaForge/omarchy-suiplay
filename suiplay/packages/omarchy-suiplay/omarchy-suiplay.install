@@ -1,0 +1,9 @@
+# An upgrade can bring other patches: take the old ones out while they are here.
+# The hook adds the new ones.
+pre_upgrade() {
+  [[ ! -x /usr/bin/omarchy-suiplay-shell ]] || omarchy-suiplay-shell remove
+}
+
+pre_remove() {
+  omarchy-suiplay-shell remove
+}

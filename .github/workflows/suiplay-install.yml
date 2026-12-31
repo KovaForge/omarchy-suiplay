@@ -25,6 +25,7 @@ jobs:
           persist-credentials: false
       - run: suiplay/test
       - run: suiplay/test-default
+      - run: suiplay/test-touch
 
   disk-image:
     runs-on: ubuntu-26.04

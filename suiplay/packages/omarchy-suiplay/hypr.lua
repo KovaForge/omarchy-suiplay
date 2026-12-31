@@ -18,5 +18,16 @@ if product == "SuiPlay0X1" then
   hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2, transform = 3 })
   hl.config({ input = { touchdevice = { transform = 3, output = "eDP-1" } } })
   -- The Quick Access button (F24), by key code: layouts name that key differently.
-  hl.bind("code:202", hl.dsp.exec_cmd("omarchy-menu toggle root"), { description = "Omarchy menu" })
+  -- On the lock screen it brings the on-screen keyboard back, should that be gone.
+  hl.bind("code:202", hl.dsp.exec_cmd("if [ \"$(omarchy-shell lock isLocked)\" = true ]; then busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true; else omarchy-menu toggle root; fi"), { locked = true, description = "Omarchy menu" })
+
+  -- The on-screen keyboard (squeekboard, namespace "osk") is shown above the lock
+  -- screen and takes touches there (2), so the password can be typed. The rule
+  -- is Omamobile's.
+  hl.layer_rule({ match = { namespace = "^osk$" }, above_lock = 2, no_anim = true })
+  -- Programs tell the keyboard about a text field through Wayland, not fcitx5.
+  hl.env("INPUT_METHOD", "none")
+  hl.env("QT_IM_MODULE", "wayland")
+  hl.env("SDL_IM_MODULE", "none")
+  hl.env("XMODIFIERS", "@im=none")
 end
