@@ -64,7 +64,7 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 ## Touch
 
 - Goodix `GDIX1002`, raw coordinates 800x1280 in portrait, 5 fingers.
-- GameOS hands touch to InputPlumber, which turns it. On Omarchy it stays outside InputPlumber, because Hyprland and gamescope turn touch to match the screen themselves.
+- GameOS hands touch to InputPlumber, which turns it. On Omarchy it stays outside InputPlumber. Hyprland does not turn touch with the screen (measured 31 December 2026: taps landed as if the screen was upright), so `hypr.lua` sets `touchdevice.transform` to the screen's own. How gamescope handles it is not tested.
 
 ## Sound
 

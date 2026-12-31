@@ -1,5 +1,6 @@
 -- SuiPlay0X1: the panel is mounted in portrait, and Hyprland does not read the
--- kernel's panel orientation. Touch follows the screen by itself.
+-- kernel's panel orientation. Touch does not follow the screen by itself, so it
+-- gets the same turn. After choosing another rotation, change it here too.
 --
 -- 1920x1200 at 2 is a 960x600 desktop on a panel 151 mm wide, so a 44 px button
 -- is 7 mm, about what phones use. At 1.5 it would be 5 mm. A scale or rotation
@@ -15,4 +16,5 @@ end
 
 if product == "SuiPlay0X1" then
   hl.monitor({ output = "eDP-1", mode = "preferred", position = "auto", scale = 2, transform = 3 })
+  hl.config({ input = { touchdevice = { transform = 3, output = "eDP-1" } } })
 end

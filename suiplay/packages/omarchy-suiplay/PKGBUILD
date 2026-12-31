@@ -1,6 +1,6 @@
 pkgname=omarchy-suiplay
 pkgver=0.1.0
-pkgrel=3
+pkgrel=4
 pkgdesc='Screen and controller support for the SuiPlay0X1 handheld on Omarchy'
 arch=('any')
 url='https://github.com/KovaForge/omarchy-suiplay'

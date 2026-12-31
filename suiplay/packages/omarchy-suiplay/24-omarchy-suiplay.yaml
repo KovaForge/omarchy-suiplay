@@ -3,8 +3,8 @@
 # directions are the ones GameOS ships for it. Loads before the original
 # because of its name. Drop it once InputPlumber has the correction.
 #
-# The touchscreen is left out on purpose: Hyprland and gamescope turn touch
-# themselves, and turning it here as well would put taps in the wrong place.
+# The touchscreen is left out on purpose: hypr.lua turns touch, and turning it
+# here as well would put taps in the wrong place.
 version: 1
 kind: CompositeDevice
 name: SuiPlay 0X1
