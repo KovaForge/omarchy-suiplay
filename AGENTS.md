@@ -307,9 +307,10 @@ speed.
   fan/TDP interfaces, controller quirks, undocumented behaviour.
   Never the wallet, keys, or attestation.
 - First run, in order: QR Wi-Fi provisioning so the device is
-  online in the first minute, account creation (username and
-  password, GitHub sign-in optional, SSH keys imported), then
-  updates and games. Autologin after setup. Controller and
+  online in the first minute, sign in with GitHub to create the
+  user (name and SSH keys come from there, plus a password or PIN
+  for the device; a local account is the fallback), then updates
+  and games. Autologin after setup. Controller and
   on-screen keyboard are the fallback, never the primary path.
 
 ## Developing without the hardware

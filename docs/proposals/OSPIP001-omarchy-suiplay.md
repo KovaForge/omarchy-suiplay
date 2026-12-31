@@ -151,6 +151,16 @@ The switch is offered in the Omarchy menu, as a keybinding, and in the gaming se
 
 Steam needs a one-time sign-in and an internet connection before the gaming session is useful. If the gaming session fails to start twice in a row, the device opens the desktop instead of looping.
 
+### Interface size and touch
+
+The panel is 151 by 94 mm (from its EDID). That is a phone's pixel density on a small tablet's area, so desktop sizes do not work: Omarchy is made for a mouse and a keyboard.
+
+- **Scale 2 is the starting value**, a 960x600 desktop. Omamobile's rule is that a touch target is at least 44 logical px. That is 6.9 mm here at scale 2, and 5.2 mm at 1.5. Confirm it on the device with a thumb while holding the handheld.
+- **Two ways to use the desktop.** Touch and controller only, in the hands, and with a keyboard, mouse or external screen. The second keeps stock Omarchy.
+- **Learn from Omamobile before building anything.** Its `docs/TOUCH-PLAN.md` lists what fails by touch in Omarchy and how each point was fixed: closing notifications, going back in the menu, a home button, quick settings, one app per screen, the on-screen keyboard and the lock screen.
+- **Try its parts before writing our own.** The `omamobile-shell` plugins do not depend on the processor, and their licence is MIT, with GPL for the keyboard layouts. Three things to check first: `omamobile-omarchy` patches Omarchy 4.5 and stable is newer, most layouts are for a portrait phone, and its phone services (calls, sleep, fingerprint) must stay off here.
+- **Controller first in the menus.** A phone has no sticks or buttons and this device does, so moving, choosing and going back must also work without touching the screen. Omamobile does not cover this.
+
 ### On-screen keyboard
 
 Steam has its own keyboard. The desktop does not, and Omarchy currently closes its menu when an on-screen keyboard is tapped (issue #9029). Panels such as the Wi-Fi password box have the same problem (#9756).
@@ -161,15 +171,22 @@ The upstream fixes are #13193 for the menu, which replaced #9135, and #9757 for 
 
 Omarchy already creates the owner's account on first boot when it is installed with `defer-provisioning`. Its form needs a keyboard, so the phone supplies the answers:
 
-1. The device scans for Wi-Fi networks, then starts a 2.4GHz hotspot with a random password and shows it as a QR code. The Intel driver cannot run a hotspot on 5GHz.
-2. The phone joins and opens a setup page: Wi-Fi network and password, then username and password.
-3. The device joins the network, shows whether it is online, creates the account through Omarchy's own setup and turns the hotspot off for good.
+**Wi-Fi comes first, because the account comes from GitHub.** The owner's decision: signing in with GitHub creates the Omarchy user, much as Windows 11 does with a Microsoft account. So nothing about the account is asked until the device is online.
 
-An on-screen keyboard is the fallback. Setup must also work with no internet.
+1. **Wi-Fi.** The device scans for networks, then starts a 2.4GHz hotspot with a random password and shows it as a QR code. The Intel driver cannot run a hotspot on 5GHz. The phone joins and opens a setup page for the Wi-Fi network and its password.
+2. **Online check.** The device joins and proves that it reaches GitHub. A wrong password, or a network with its own sign-in page, is shown here and can be tried again.
+3. **Sign in with GitHub.** The screen shows a short code and a QR code for `github.com/login/device`. The owner approves on the phone, so no GitHub password is typed on the device. The code lasts 15 minutes, and a new one replaces it.
+4. **The user.** The username, full name, picture and SSH keys come from GitHub. The username can be changed, because GitHub allows names that Linux does not.
+5. **A password or PIN for this device.** GitHub cannot unlock the screen or approve administrator actions, and must not be needed when the device is offline. The owner picks one here.
+6. The account is created through Omarchy's own setup, and the hotspot is turned off for good.
+
+An on-screen keyboard is the fallback for every step. **"Continue without GitHub" stays available**, small but visible: a device must not be useless because GitHub or the Wi-Fi is down, and forcing an online account is what people dislike most about the Windows version. The GitHub account can be linked later.
+
+**How the sign-in works.** GitHub's device flow needs only the public client ID, so no secret ships in this public repository. The owner registers the OAuth app and turns the device flow on. It asks for no repository access, and the token is thrown away after the account is made. The account is pinned to GitHub's account ID and not to the name, because names can change hands. Omarchy's `omarchy security ssh sync` already works that way.
+
+**Losing the GitHub account must not lock the device, and taking it over must not open it.** After setup the local password decides, and new SSH keys on GitHub are not trusted without a yes on the device.
 
 This page sets passwords with administrator rights, so it accepts one session, runs only until the account exists, never logs passwords, and gets a security review before anyone else uses it.
-
-**GitHub sign-in** is optional and comes last. Omarchy's `omarchy security ssh sync` already imports a GitHub account's SSH keys and pins them to the account ID, so sign-in only has to confirm the account and prefill the username. It uses the device flow, asks for no repository access and discards the token afterwards. The owner has to register the OAuth app.
 
 For the owner's own device, the installer's `cidata` drive can supply the account, SSH keys and tailnet key, so the build does not wait for any of this.
 
@@ -250,11 +267,11 @@ The work is split into waves, and stopping after any wave must be safe. The quot
 | 7 | Screen, touch, controller, sound and wireless checked | Yes | GameOS starts by default |
 | 8 | Fan, suspend, start-up with no prompt, and the automatic fall back to GameOS checked | Yes | Same |
 | 9 | Gaming session, switching and the desktop fallback | Yes | The desktop still works |
-| 10 | On-screen keyboard and touch navigation in the desktop | Yes | The gaming session still works |
+| 10 | Interface size, touch and controller navigation, and on-screen keyboard in the desktop, starting from Omamobile's parts | Yes | The gaming session still works |
 | 11 | `oma-push` and the first game, from OSPIP002 | Yes | Games are separate from the system |
 | 12 | One week of real use, with the pre-flight list below completed | Yes | Nothing changes |
 | 13 | Omarchy becomes the default, if the owner says so | Yes, boot order only | Undone with one command |
-| 14 | Phone setup page, then its security review | Yes | Optional for the owner's own device |
+| 14 | Phone setup page for Wi-Fi, sign in with GitHub to create the user, then the security review | Yes | Optional for the owner's own device |
 | 15 | Install guide and upstream fixes | No | Only documents and pull requests |
 
 The state of each wave is in the [progress file](OSPIP001-progress.md).
@@ -276,7 +293,7 @@ Phases say what must be true before moving on. Waves say how the work is cut up.
 | 3. First start (waves 6 to 8) | Omarchy beside GameOS, started on request | Controller, screen, touch, sound, Wi-Fi, Bluetooth, fan and suspend checked on the device |
 | 4. Play (waves 9 to 11) | Gaming session, switching, on-screen keyboard, first game through OSPIP002 | A pushed game is played from start to finish with the controller |
 | 5. Default (waves 12 to 13) | A week of real use, then the owner may make Omarchy the default | Both systems start, and the owner has given the go |
-| 6. First run for others (wave 14) | Phone setup, then optional GitHub sign-in | Someone new sets it up without a keyboard, and the security review passes |
+| 6. First run for others (wave 14) | Phone setup: Wi-Fi first, then the account from GitHub | Someone new sets it up without a keyboard, and the security review passes |
 | 7. Publish (waves 5 and 15) | Package repository, install guide, screenshots, upstream fixes | A second device or owner has followed the guide |
 
 Phase 2 can start without the device. The first start comes before any session work, because a problem with suspend or the screen could change the plan.
@@ -400,6 +417,7 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 
 ## Changelog
 
+- 31 December 2026, owner's decision: signing in with GitHub creates the Omarchy user, so Wi-Fi is the first step of setup. A local account stays as the fallback. The screen starts at scale 2, and interface size, touch and controller navigation start from Omamobile's work.
 - 31 December 2026, owner's choice: the install runs over SSH from GameOS into subvolumes on the existing partition. No external drive, no shrinking, no new partitions, and no disk encryption. The backup moves before the first start.
 - 31 December 2026, second review: reviewed plan restored after an older draft had been saved over it, with the safety guarantee and prior art from that draft kept. Controller plan corrected: Arch's own profile already handles the buttons, and Playtron's would have broken them. Touch no longer goes through InputPlumber, which removes the double rotation. Fan driver confirmed to build unchanged on both Omarchy kernels. Automatic fall back to GameOS added. Package repository moved to the end. Hardware facts moved to HARDWARE.md.
 - 31 December 2026, later: work split into 15 waves that can pause for days without risk. Touch checked against source and on the device over SSH: Goodix `GDIX1002` on `Goodix-TS`, 5 fingers, InputPlumber `orientation: "right"`, with a fix planned for double rotation.
