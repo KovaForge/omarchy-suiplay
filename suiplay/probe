@@ -1,0 +1,77 @@
+#!/bin/bash
+
+# Read-only hardware report for a SuiPlay0X1, on GameOS or Omarchy.
+#
+#   suiplay/probe                  on the device itself
+#   suiplay/probe user@device      over SSH, with key login
+#
+# Changes nothing and needs no root. Prints no serial numbers, network names or
+# addresses, so a report can be kept in this public repository. Save one before
+# and after a change and compare them with diff.
+
+set -uo pipefail
+
+if (($#)); then
+  exec ssh -o BatchMode=yes -o ConnectTimeout=8 "$1" bash -s <"${BASH_SOURCE[0]}"
+fi
+
+section() { printf '\n## %s\n' "$1"; }
+value() { printf '%s: %s\n' "$1" "$(cat "$2" 2>/dev/null || echo unreadable)"; }
+
+section "System"
+. /etc/os-release && echo "os: $PRETTY_NAME"
+echo "kernel: $(uname -r)"
+for field in sys_vendor product_name board_name bios_version; do
+  value "$field" "/sys/class/dmi/id/$field"
+done
+
+section "Drivers"
+for module in amdgpu goodix_ts xpad bmi323_i2c iwlwifi btusb snd_hda_intel rtsx_pci_sdmmc thunderbolt ayaneo_ec; do
+  [[ -d /sys/module/$module ]] && echo "$module: loaded" || echo "$module: not loaded"
+done
+
+section "Input devices"
+sed -n 's/^N: Name="\(.*\)"$/\1/p' /proc/bus/input/devices | sort
+
+section "Motion sensor"
+cat /sys/bus/iio/devices/iio:device*/name 2>/dev/null || echo "none"
+
+section "Screen"
+for status in /sys/class/drm/card*-*/status; do
+  connector=${status%/status}
+  echo "${connector##*/}: $(<"$status") $(head -n1 "$connector/modes" 2>/dev/null)"
+done
+grep -o 'video=[^ ]*' /proc/cmdline || echo "no video= option on the kernel command line"
+
+section "Fan and temperatures"
+for hwmon in /sys/class/hwmon/hwmon*; do
+  for input in "$hwmon"/{fan,temp}1_input "$hwmon"/pwm1 "$hwmon"/pwm1_enable; do
+    [[ -r $input ]] && echo "$(<"$hwmon/name") ${input##*/}: $(cat "$input" 2>/dev/null)"
+  done
+done
+
+section "Power"
+for supply in /sys/class/power_supply/*; do
+  for field in online status capacity power_now; do
+    [[ -r $supply/$field ]] && echo "${supply##*/} $field: $(cat "$supply/$field" 2>/dev/null)"
+  done
+done
+
+section "Sleep, last ten cycles (seconds awake around each sleep)"
+value "modes" /sys/power/mem_sleep
+# The monotonic clock stops during sleep, so this is the delay a person notices.
+journalctl -k --no-pager -o short-monotonic 2>/dev/null | awk '
+  { gsub(/[][]/, " ") }
+  /PM: suspend entry/ { start = $1 }
+  /PM: suspend exit/ && start { printf "%.1f\n", $1 - start; start = 0 }' | tail -n 10
+
+section "Storage"
+lsblk -dno NAME,SIZE,TYPE | grep -v zram
+[[ -e /sys/class/mmc_host/mmc0 ]] && echo "microSD reader: present"
+
+section "Security chip"
+value "tpm version" /sys/class/tpm/tpm0/tpm_version_major
+
+section "Start-up entries"
+efibootmgr 2>/dev/null | sed -E 's/\t.*//; s/HD\(.*//' || echo "efibootmgr not available"
+exit 0

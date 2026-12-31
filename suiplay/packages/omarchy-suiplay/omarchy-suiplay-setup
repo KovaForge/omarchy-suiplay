@@ -1,0 +1,57 @@
+#!/bin/bash
+
+# omarchy:summary=Set up the screen of a SuiPlay0X1, or undo it
+# omarchy:args=[--remove]
+# omarchy:examples=omarchy suiplay setup | omarchy suiplay setup --remove
+
+# Run as the desktop user, once after installing the package. Safe to repeat.
+# The controller needs no step here: InputPlumber starts by itself.
+
+set -euo pipefail
+
+BOOT_GROUP=suiplay
+BOOT_PARAMS="video=eDP-1:panel_orientation=right_side_up"
+HYPR_RULE="$HOME/.local/state/omarchy/toggles/hypr/suiplay.lua"
+
+if ! omarchy-hw-suiplay; then
+  echo "This is not a SuiPlay0X1. Nothing was changed." >&2
+  exit 1
+fi
+
+if ((EUID == 0)); then
+  echo "Run this as your normal user, not as root." >&2
+  exit 1
+fi
+
+current=$(omarchy-boot-cmdline get "$BOOT_GROUP" 2>/dev/null || true)
+
+case ${1:-} in
+"")
+  # Omarchy skips links in this folder, so the file loads the packaged rule.
+  # It does nothing if the package is removed.
+  mkdir -p "${HYPR_RULE%/*}"
+  cat >"$HYPR_RULE" <<'LUA'
+local rule = loadfile("/usr/share/omarchy-suiplay/hypr.lua")
+if rule then
+  rule()
+end
+LUA
+  if [[ $current != "$BOOT_PARAMS" ]]; then
+    sudo omarchy-boot-cmdline set "$BOOT_GROUP" "$BOOT_PARAMS"
+    sudo omarchy-boot-rebuild
+  fi
+  echo "Done. Restart to turn the boot screens as well."
+  ;;
+--remove)
+  rm -f "$HYPR_RULE"
+  if [[ -n $current ]]; then
+    sudo omarchy-boot-cmdline unset "$BOOT_GROUP"
+    sudo omarchy-boot-rebuild
+  fi
+  echo "Removed. Restart to finish."
+  ;;
+*)
+  echo "Usage: omarchy-suiplay-setup [--remove]" >&2
+  exit 2
+  ;;
+esac

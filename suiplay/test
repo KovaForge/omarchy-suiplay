@@ -1,0 +1,42 @@
+#!/bin/bash
+
+# Checks the device guard and the setup command without a SuiPlay0X1. The boot
+# settings go to a scratch folder, and nothing on this machine changes.
+
+set -euo pipefail
+
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../test/shell.d/base-test.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+package="$ROOT/suiplay/packages/omarchy-suiplay"
+export HOME="$tmp/home" OMARCHY_DMI_PATH="$tmp/dmi" OMARCHY_BOOT_LIMINE_DROPINS="$tmp/limine" OMARCHY_BOOT_CMDLINE_DIR="$tmp/cmdline"
+mkdir -p "$HOME" "$OMARCHY_DMI_PATH" "$tmp/bin"
+printf '#!/bin/bash\nexec "$@"\n' >"$tmp/bin/sudo"
+printf '#!/bin/bash\necho limine\n' >"$tmp/bin/omarchy-boot-backend"
+printf '#!/bin/bash\necho rebuilt >>%q\n' "$tmp/rebuilds" >"$tmp/bin/omarchy-boot-rebuild"
+chmod +x "$tmp"/bin/*
+export PATH="$tmp/bin:$package:$ROOT/bin:$PATH"
+
+rule="$HOME/.local/state/omarchy/toggles/hypr/suiplay.lua"
+device() { printf '%s\n' "$1" >"$OMARCHY_DMI_PATH/sys_vendor"; printf '%s\n' "$2" >"$OMARCHY_DMI_PATH/product_name"; }
+rebuilds() { wc -l 2>/dev/null <"$tmp/rebuilds" || echo 0; }
+
+device "AYANEO" "AYANEO 2S"
+omarchy-hw-suiplay && fail "another handheld is not taken for a SuiPlay0X1"
+omarchy-suiplay-setup >/dev/null 2>&1 && fail "setup refuses other hardware"
+[[ ! -e $rule && ! -e $tmp/limine ]] || fail "setup changes nothing on other hardware"
+pass "other hardware is refused and left alone"
+
+device "Mysten Labs, Inc." "SuiPlay0X1"
+omarchy-suiplay-setup >/dev/null
+[[ -f $rule ]] || fail "setup adds the screen rule"
+grep -q 'video=eDP-1:panel_orientation=right_side_up' "$tmp/limine/suiplay.conf" || fail "setup turns the boot screens"
+omarchy-suiplay-setup >/dev/null
+[[ $(rebuilds) == 1 ]] || fail "a second run does not rebuild the boot images again" "rebuilds: $(rebuilds)"
+pass "setup works and is safe to repeat"
+
+omarchy-suiplay-setup --remove >/dev/null
+[[ ! -e $rule && ! -e $tmp/limine/suiplay.conf && $(rebuilds) == 2 ]] || fail "remove undoes everything"
+pass "remove undoes everything"

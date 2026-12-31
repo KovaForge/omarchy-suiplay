@@ -1,0 +1,37 @@
+# SuiPlay0X1 support
+
+**Not tested on the device yet.** See the [progress file](../docs/proposals/OSPIP001-progress.md).
+
+| Path | What it does |
+| --- | --- |
+| `probe` | Read-only hardware report. Run it on the device, or with `suiplay/probe user@device`. |
+| `packages/omarchy-suiplay` | Detects the device, turns the screen, and corrects the controller's motion sensor. |
+| `packages/ayaneo-ec-dkms` | Fan speed readings, until Omarchy's kernel has them. |
+| `test` | Checks the device guard and the setup command. Needs no device. |
+
+## Build
+
+On any Arch or Omarchy machine:
+
+```bash
+cd suiplay/packages/omarchy-suiplay && makepkg -d
+cd ../ayaneo-ec-dkms && makepkg -d
+```
+
+`-d` skips the dependency check, because the packages are installed on the device and not on the build machine.
+
+## Install, on a SuiPlay0X1 running Omarchy
+
+```bash
+sudo pacman -U omarchy-suiplay-*.pkg.tar.* ayaneo-ec-dkms-*.pkg.tar.*
+omarchy suiplay setup
+```
+
+Then restart. The setup command refuses to run on any other machine.
+
+## Undo
+
+```bash
+omarchy suiplay setup --remove
+sudo pacman -Rns omarchy-suiplay ayaneo-ec-dkms
+```

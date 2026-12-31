@@ -1,0 +1,21 @@
+pkgname=omarchy-suiplay
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Screen and controller support for the SuiPlay0X1 handheld on Omarchy'
+arch=('any')
+url='https://github.com/KovaForge/omarchy-suiplay'
+# The commands are MIT, the controller profile comes from InputPlumber.
+license=('MIT' 'GPL-3.0-only')
+depends=('omarchy' 'inputplumber')
+optdepends=('ayaneo-ec-dkms: fan speed readings')
+source=('omarchy-hw-suiplay'
+        'omarchy-suiplay-setup'
+        'hypr.lua'
+        '24-omarchy-suiplay.yaml')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP')
+
+package() {
+  install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-setup
+  install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay" hypr.lua
+  install -Dm644 -t "$pkgdir/usr/share/inputplumber/devices" 24-omarchy-suiplay.yaml
+}

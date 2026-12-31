@@ -1,0 +1,22 @@
+# The unmodified ayaneo-ec driver as merged for Linux 7.5, which recognises the
+# SuiPlay0X1. Not needed once Omarchy's kernel is 7.5.
+pkgname=ayaneo-ec-dkms
+pkgver=7.5
+pkgrel=1
+_commit=47c288728a64eb14e1a8f739bcb6309dcb0173e7
+pkgdesc='Fan speed driver for AYANEO handhelds and the SuiPlay0X1 (DKMS)'
+arch=('x86_64')
+url='https://github.com/torvalds/linux'
+license=('GPL-2.0-or-later')
+depends=('dkms')
+source=("ayaneo-ec-$_commit.c::https://raw.githubusercontent.com/torvalds/linux/$_commit/drivers/platform/x86/ayaneo-ec.c"
+        'dkms.conf')
+sha256sums=('b63f098e6816ebefd28c619837276148c2b0c0af5f4139d1f3823d0ea1b70c73'
+            'SKIP')
+
+package() {
+  local src="$pkgdir/usr/src/ayaneo-ec-$pkgver"
+  install -Dm644 "ayaneo-ec-$_commit.c" "$src/ayaneo-ec.c"
+  install -Dm644 dkms.conf "$src/dkms.conf"
+  echo 'obj-m := ayaneo-ec.o' >"$src/Makefile"
+}
