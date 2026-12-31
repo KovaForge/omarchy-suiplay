@@ -15,8 +15,8 @@ connect() {
   password=""
   [[ $target == ?*@?* ]] || die "say which device, as user@address"
   sockets=$(mktemp -d)
-  trap 'ssh -o ControlPath="$sockets/%C" -O exit "$target" 2>/dev/null || true; rm -rf "$sockets"' EXIT
-  ssh "${ssh_options[@]}" -o ControlPath="$sockets/%C" "$target" true || die "no SSH connection to $target"
+  trap disconnect EXIT
+  ssh "${ssh_options[@]}" -o ControlPath="$sockets/%C" "$target" true </dev/null || die "no SSH connection to $target"
   if ! ssh "${ssh_options[@]}" -o ControlPath="$sockets/%C" "$target" sudo -k -n true 2>/dev/null </dev/null; then
     read -rsp "Password for sudo on the SuiPlay: " password || die "no password"
     say
@@ -27,6 +27,10 @@ connect() {
   root_uuid=$(sed -n 's/^root_uuid=//p' <<<"$facts")
   efi_uuid=$(sed -n 's/^efi_uuid=//p' <<<"$facts")
   [[ -n $root_uuid && -n $efi_uuid ]] || die "the device did not answer as expected"
+}
+disconnect() {
+  ssh -o ControlPath="$sockets/%C" -O exit "$target" 2>/dev/null || true
+  rm -rf "$sockets"
 }
 ssh_options=(-o ControlMaster=auto -o ControlPersist=60 -o ServerAliveInterval=15)
 

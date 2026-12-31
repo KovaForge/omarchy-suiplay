@@ -194,7 +194,8 @@ system() {
   if [[ $mode == "write" ]]; then
     [[ -e $top/@/$record && $(find "$top/@home" "$top/@log" -mindepth 1 -print -quit) == "" ]] || die "Omarchy's subvolumes are not empty"
   fi
-  run mount -t btrfs -o subvol=@,compress=zstd:1,noatime "$root_device" "$new"
+  # No "compress" here: btrfs options can reach GameOS's mounts of the same drive.
+  run mount -t btrfs -o subvol=@,noatime "$root_device" "$new"
   run mkdir -p "$new/home" "$new/var/log"
   run mount -t btrfs -o subvol=@home "$root_device" "$new/home"
   run mount -t btrfs -o subvol=@log "$root_device" "$new/var/log"
@@ -207,7 +208,7 @@ system() {
   # Snapper's folder. The build could not make it, because it has no btrfs.
   run btrfs subvolume create "$new/.snapshots"
   run chmod 750 "$new/.snapshots"
-  run sed -i "s/@ROOT_UUID@/$root_uuid/; s/@EFI_UUID@/$efi_uuid/" "$new/etc/fstab" "$new/etc/default/limine" "$new/etc/kernel/cmdline"
+  run sed -i "s/@ROOT_UUID@/$root_uuid/; s/@EFI_UUID@/$efi_uuid/" "$new/etc/fstab" "$new/etc/default/limine"
   run sync -f "$new"
 }
 
@@ -415,7 +416,7 @@ backup_layout() {
   printf '\n# Partition table\n' && sfdisk -d "$drive"
   printf '\n# Filesystems\n' && lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID,PARTUUID "$drive"
   printf '\n# Boot entries\n' && efibootmgr -v
-  printf '\n# System\n' && cat /etc/os-release /etc/fstab
+  printf '\n# System\n' && cat /etc/os-release && { cat /etc/fstab || true; }
   printf '\n# Subvolumes\n' && btrfs subvolume list "$top"
 }
 

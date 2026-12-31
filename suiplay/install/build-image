@@ -228,6 +228,7 @@ pack() {
   done >/out/known_hosts
 
   umount -R -l /target/{dev,proc,sys}
+  chmod 755 /target
   find /target/{tmp,run,boot,var/cache/pacman/pkg} -mindepth 1 -delete
   ln -sfn ../run/systemd/resolve/stub-resolv.conf /target/etc/resolv.conf
   tar -c -C /target --numeric-owner --acls --xattrs --xattrs-include='*' . | zstd -q -T0 -5 -o /out/system.tar.zst

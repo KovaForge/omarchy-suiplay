@@ -57,7 +57,7 @@ folder=$(private_folder "$2")
 umask 077
 
 connect "$1"
-trap 'on_device backup-end || say "The snapshots omarchy-suiplay-backup-root and -home are still on the device. Run backup again to remove them."; rm -rf "$sockets"' EXIT
+trap 'on_device backup-end || say "The snapshots omarchy-suiplay-backup-root and -home are still on the device. Run backup again to remove them."; disconnect' EXIT
 on_device backup-start
 on_device backup-layout >"$folder/layout.txt"
 for part in "${parts[@]}"; do

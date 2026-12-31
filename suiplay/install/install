@@ -37,7 +37,7 @@ grep -qx "root_uuid=$root_uuid" "$backup/record" && grep -qx "efi_uuid=$efi_uuid
   die "the backup is of another device"
 
 if [[ $mode == "write" ]]; then
-  trap 'code=$?; ((code == 0)) || say "Not finished. GameOS still starts by default. To remove what was added, run undo."; rm -rf "$sockets"' EXIT
+  trap 'code=$?; ((code == 0)) || say "Not finished. GameOS still starts by default. To remove what was added, run undo."; disconnect' EXIT
 fi
 on_device prepare "$mode" "$(size system_bytes)" "$(size efi_bytes)"
 if [[ $mode == "write" ]]; then

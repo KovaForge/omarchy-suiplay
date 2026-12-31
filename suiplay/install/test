@@ -258,9 +258,9 @@ printf '%s\n' "- [x] Backup made" "- [ ] Recommended: a USB stick" >"$SUIPLAY_PR
 
 machine=0123456789abcdef0123456789abcdef
 build=$tmp/build
-mkdir -p "$build/efi/EFI/"{limine,Linux} "$tmp/system/"{etc/default,etc/kernel,home/player,var/log,var/lib,boot}
+mkdir -p "$build/efi/EFI/"{limine,Linux} "$tmp/system/"{etc/default,home/player,var/log,var/lib,boot}
 printf 'UUID=@ROOT_UUID@ / btrfs subvol=@ 0 0\nUUID=@EFI_UUID@ /boot vfat umask=0077 0 0\n' >"$tmp/system/etc/fstab"
-echo 'root=UUID=@ROOT_UUID@' | tee "$tmp/system/etc/default/limine" "$tmp/system/etc/kernel/cmdline" "$build/efi/limine.conf" >/dev/null
+echo 'root=UUID=@ROOT_UUID@' | tee "$tmp/system/etc/default/limine" "$build/efi/limine.conf" >/dev/null
 echo "$machine" >"$tmp/system/etc/machine-id"
 echo "log" >"$tmp/system/var/log/log"
 echo "hello" >"$tmp/system/home/player/file" && chown -R 1000:1000 "$tmp/system/home/player"
@@ -402,7 +402,7 @@ unchanged gameos "install" gameos
 [[ $(<"$tmp/nvram/order") == 0003,0000,0001,0002 ]] || fail "GameOS is first, and Omarchy last"
 [[ ! -s $tmp/nvram/next ]] || fail "install does not start Omarchy"
 grep -qxF "0002|Omarchy SuiPlay|$part_uuid|\\EFI\\limine\\limine_x64.efi" "$tmp/nvram/entries" || fail "the boot entry is right"
-grep -qx "root=UUID=$root_uuid" "$efi/limine.conf" "$top/@/etc/default/limine" "$top/@/etc/kernel/cmdline" || fail "the boot options name the drive"
+grep -qx "root=UUID=$root_uuid" "$efi/limine.conf" "$top/@/etc/default/limine" >>"$tmp/log" || fail "the boot options name the drive"
 ! grep -rq "_UUID@" "$efi/limine.conf" "$top/@/etc" || fail "no placeholder is left"
 cmp "$build/efi/EFI/Linux/omarchy_linux-omarchy.efi" "$efi/EFI/Linux/omarchy_linux-omarchy.efi" || fail "the boot image is complete"
 [[ $(<"$top/@home/player/file") == hello && $(stat -c %u "$top/@home/player/file") == 1000 && $(<"$top/@log/log") == log ]] || fail "home and logs are in their own subvolumes"
