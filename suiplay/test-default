@@ -13,12 +13,13 @@ export T=$tmp OMARCHY_SUIPLAY_WAIT=2
 mkdir "$tmp/bin"
 cat >"$tmp/bin/efibootmgr" <<'STUB'
 #!/bin/bash
+[[ ! -e $T/broken ]] || exit 5
 while (($#)); do
   case $1 in
   --quiet | -v) ;;
   --bootorder) echo "$2" >"$T/order"; exit ;;
   --bootnext) [[ -e $T/deaf ]] || echo "$2" >"$T/next"; exit ;;
-  --delete-bootnext) rm "$T/next"; exit ;;
+  --delete-bootnext) rm "$T/next"; echo unbooked >>"$T/systemctl"; exit ;;
   *) exit 9 ;;
   esac
   shift
@@ -29,9 +30,21 @@ echo "BootOrder: $(<"$T/order")"
 cat "$T/entries"
 STUB
 printf '#!/bin/bash\nexec "$@"\n' >"$tmp/bin/sudo"
-printf '#!/bin/bash\necho "$*" >>"$T/systemctl"\n' >"$tmp/bin/systemctl"
-# The desktop is a real process, so that it can also end.
+# One log for both, so that the order of the steps shows.
+printf '#!/bin/bash\necho "$*" >>"$T/systemctl"\n[[ ! -e $T/stuck ]]\n' >"$tmp/bin/systemctl"
+# Desktops are real processes, so that they can also end. Files in "login" name
+# the ones that belong to the login screen.
 printf '#!/bin/bash\ncat "$T/desktop"\n' >"$tmp/bin/pgrep"
+printf '#!/bin/bash\n[[ -e $T/login/${3##*/} ]] && echo greeter || echo player\n' >"$tmp/bin/stat"
+# Short sleeps, counted. The first one can end the desktop or bring up a real one.
+cat >"$tmp/bin/sleep" <<'STUB'
+#!/bin/bash
+echo sleep >>"$T/sleeps"
+[[ ! -e $T/ends ]] || kill "$(<"$T/ends")" 2>/dev/null
+[[ ! -e $T/later ]] || cat "$T/later" >>"$T/desktop"
+rm -f "$T/later" "$T/ends"
+exec /usr/bin/sleep 0.2
+STUB
 chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH"
 # The script asks for root through sudo, which the stand-in cannot give.
@@ -39,7 +52,8 @@ sed 's/((EUID != 0))/false/' "$ROOT/suiplay/packages/omarchy-suiplay/omarchy-sui
 chmod +x "$tmp/bin/default"
 
 reset() {
-  rm -f "$tmp"/{next,deaf,systemctl}
+  rm -rf "$tmp"/{next,deaf,systemctl,broken,stuck,login,ends,later,sleeps,desktop}
+  mkdir "$tmp/login"
   echo "${1:-0002,0001,0000}" >"$tmp/order"
   printf '%s\n' 'Boot0000* Windows Boot Manager	VenHw(99e2)' \
     'Boot0001* Omarchy SuiPlay	HD(1,GPT,bbfd)/\EFI\limine\limine_x64.efi' \
@@ -66,21 +80,44 @@ default omarchy >/dev/null 2>&1 && fail "says so when the firmware ignores it"
 is systemctl "" "the service stays off"
 pass "a firmware that ignores the setting is reported"
 
-reset; sleep 30 & echo $! >"$tmp/desktop"
+process() { /usr/bin/sleep 30 & pid=$!; disown; }
+
+reset; process; echo $pid >"$tmp/desktop"
 default wait-and-book >/dev/null; is next 0001 "Omarchy is booked"
-kill "$(<"$tmp/desktop")"
+[[ $(wc -l <"$tmp/sleeps") == 2 ]] || fail "the wait counts sleeps, not the clock"
+kill $pid
 pass "a desktop that stays up books the next start"
 
-reset; sleep 1 & echo $! >"$tmp/desktop"; disown
+reset 0001,0002,0000; process; echo $pid | tee "$tmp/desktop" >"$tmp/ends"
 default wait-and-book >/dev/null 2>&1 && fail "a crash is noticed"
-is next "" "nothing is booked"
-pass "a desktop that stops books nothing"
+is next "" "nothing is booked"; is order 0002,0001,0000 "GameOS goes back in front"
+pass "a desktop that stops books nothing, and the order is still repaired"
 
-reset; echo 0001 >"$tmp/next"; default restart-gameos
-is next "" "Omarchy is not booked"
-[[ $(<"$tmp/systemctl") == $'stop omarchy-suiplay-default.service\nreboot' ]] || fail "the service stops before the restart"
+reset; process; echo $pid >"$tmp/desktop"; touch "$tmp/login/$pid"
+timeout 2 "$tmp/bin/default" wait-and-book >/dev/null 2>&1 && fail "the login screen is not the desktop"
+is next "" "nothing is booked"; login=$pid
+process; echo $pid >"$tmp/later"; echo $login >"$tmp/ends"
+default wait-and-book >/dev/null; is next 0001 "the desktop after the login screen counts"
+kill $pid
+pass "the login screen is not taken for the desktop"
+
+reset 0001,0002,0000; echo 0001 >"$tmp/next"; default restart-gameos
+is next "" "Omarchy is not booked"; is order 0002,0001,0000 "GameOS goes back in front"
+is systemctl $'stop omarchy-suiplay-default.service\nunbooked\nreboot' "stop, clear, then restart"
 pass "restarting to GameOS cannot book Omarchy again"
 
-reset; echo 0001 >"$tmp/next"; default gameos >/dev/null
-is next "" "Omarchy is not booked"; grep -q '^disable --now' "$tmp/systemctl" || fail "the service is off"
+reset 0001,0002,0000; echo 0001 >"$tmp/next"; default gameos >/dev/null
+is next "" "Omarchy is not booked"; is order 0002,0001,0000 "GameOS goes back in front"
+grep -q '^disable --now' "$tmp/systemctl" || fail "the service is off"
 pass "GameOS becomes the default again"
+
+reset; echo 0001 >"$tmp/next"; touch "$tmp/stuck"
+default gameos >/dev/null 2>&1 && fail "a service that stays on is reported"
+is next "" "Omarchy is not booked"
+pass "a service that stays on still loses its booking"
+
+reset; echo 0001 >"$tmp/next"; touch "$tmp/broken"
+default restart-gameos >/dev/null 2>&1 && fail "an unreadable firmware is reported"
+grep -q reboot "$tmp/systemctl" && fail "no restart"
+default gameos >/dev/null 2>&1 && fail "an unreadable firmware is reported"
+pass "a firmware that cannot be read is not taken for nothing booked"

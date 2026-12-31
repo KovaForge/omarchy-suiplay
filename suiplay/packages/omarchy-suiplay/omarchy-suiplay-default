@@ -7,7 +7,8 @@
 # GameOS always stays first in the firmware's boot order. When Omarchy is the
 # default, each start of it books the next one (BootNext), but only after its
 # desktop has run for three minutes. An Omarchy start that fails books nothing,
-# so switching the device off and on again opens GameOS.
+# so switching the device off and on again opens GameOS. Choosing Omarchy by
+# hand books its next start at once.
 
 set -euo pipefail
 
@@ -27,31 +28,49 @@ entry_for() {
 order() { efibootmgr | sed -n 's/^BootOrder: *//p'; }
 next() { efibootmgr | sed -n 's/^BootNext: *//p'; }
 
-book() {
-  local omarchy gameos old rest
-  omarchy=$(entry_for '\EFI\limine\limine_x64.efi')
+# Some firmware moves the entry it last started to the front.
+gameos_first() {
+  local gameos old rest
   gameos=$(entry_for '\EFI\fedora\shimx64.efi')
-  old=$(order)
-  if [[ ${old%%,*} != "$gameos" ]]; then
-    rest=$(tr ',' '\n' <<<"$old" | grep -vx "$gameos" | paste -sd, || true)
-    efibootmgr --quiet --bootorder "$gameos${rest:+,$rest}"
-    old=$(order)
-    [[ ${old%%,*} == "$gameos" ]] || die "GameOS could not be put first, so Omarchy was not booked."
-  fi
+  old=$(order) || die "The boot order could not be read."
+  [[ ${old%%,*} != "$gameos" ]] || return 0
+  rest=$(tr ',' '\n' <<<"$old" | grep -vx "$gameos" | paste -sd, || true)
+  efibootmgr --quiet --bootorder "$gameos${rest:+,$rest}"
+  old=$(order) || die "The boot order could not be read."
+  [[ ${old%%,*} == "$gameos" ]] || die "GameOS could not be put first in the boot order."
+}
+book() {
+  local omarchy now
+  omarchy=$(entry_for '\EFI\limine\limine_x64.efi')
+  gameos_first
   efibootmgr --quiet --bootnext "$omarchy"
-  [[ $(next) == "$omarchy" ]] || die "The firmware did not keep the setting."
+  now=$(next) || die "The next start could not be read."
+  [[ $now == "$omarchy" ]] || die "The firmware did not keep the setting."
   echo "The next start opens Omarchy. GameOS is still first in the boot order."
 }
 unbook() {
-  [[ -z $(next) ]] || efibootmgr --quiet --delete-bootnext
-  [[ -z $(next) ]] || die "The next start could not be cleared."
+  local now
+  now=$(next) || die "The next start could not be read."
+  [[ -n $now ]] || return 0
+  efibootmgr --quiet --delete-bootnext
+  now=$(next) || die "The next start could not be read."
+  [[ -z $now ]] || die "The next start could not be cleared."
 }
-# The same desktop process has to be there the whole time.
+# The login screen is a Hyprland process too, of the user greeter.
+desktop() {
+  local pid owner
+  for pid in $(pgrep -x Hyprland); do
+    owner=$(stat -c %U "/proc/$pid" 2>/dev/null) || continue
+    [[ $owner == "greeter" ]] || { echo "$pid"; return 0; }
+  done
+  return 1
+}
+# The same desktop process has to be there the whole time. Counts sleeps, because
+# the clock can jump when the time is set after a start.
 desktop_stays_up() {
-  local pid end
-  until pid=$(pgrep -o -x Hyprland); do sleep 1; done
-  end=$((SECONDS + WAIT))
-  while ((SECONDS < end)); do
+  local pid i
+  until pid=$(desktop); do sleep 1; done
+  for ((i = 0; i < WAIT; i++)); do
     sleep 1
     [[ -d /proc/$pid ]] || return 1
   done
@@ -67,14 +86,19 @@ omarchy)
   systemctl enable --quiet "$SERVICE"
   ;;
 gameos)
-  systemctl disable --now --quiet "$SERVICE"
+  # Also cleared when the service cannot be turned off, which is still an error.
+  off=0
+  systemctl disable --now --quiet "$SERVICE" || off=$?
   unbook
+  gameos_first
+  ((off == 0)) || die "The service could not be turned off, so Omarchy may book itself again."
   echo "Every start opens GameOS."
   ;;
 restart-gameos)
   # Stopped first, so it cannot book Omarchy again before the restart.
   systemctl stop "$SERVICE"
   unbook
+  gameos_first
   systemctl reboot
   ;;
 status)
@@ -82,6 +106,7 @@ status)
   efibootmgr | grep -E '^Boot(Current|Next|Order):'
   ;;
 wait-and-book)
+  gameos_first
   desktop_stays_up || die "The desktop stopped, so the next start opens GameOS."
   book
   ;;
