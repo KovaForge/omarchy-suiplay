@@ -38,7 +38,12 @@ end
 LUA
   if [[ $current != "$BOOT_PARAMS" ]]; then
     sudo omarchy-boot-cmdline set "$BOOT_GROUP" "$BOOT_PARAMS"
-    sudo omarchy-boot-rebuild
+    # Take the option back if the rebuild fails, so the next run tries again.
+    if ! sudo omarchy-boot-rebuild; then
+      sudo omarchy-boot-cmdline unset "$BOOT_GROUP"
+      echo "The boot images could not be rebuilt. The boot option was taken back." >&2
+      exit 1
+    fi
   fi
   echo "Done. Restart to turn the boot screens as well."
   ;;
@@ -46,7 +51,11 @@ LUA
   rm -f "$HYPR_RULE"
   if [[ -n $current ]]; then
     sudo omarchy-boot-cmdline unset "$BOOT_GROUP"
-    sudo omarchy-boot-rebuild
+    if ! sudo omarchy-boot-rebuild; then
+      sudo omarchy-boot-cmdline set "$BOOT_GROUP" "$current"
+      echo "The boot images could not be rebuilt. The boot option was put back." >&2
+      exit 1
+    fi
   fi
   echo "Removed. Restart to finish."
   ;;
