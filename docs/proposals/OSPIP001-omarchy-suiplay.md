@@ -236,16 +236,23 @@ over SSH during phase 1 recon.
    deploy on day one, before any reformat.
 2. **Fork scaffolding.** `omarchy-hw-suiplay`, `suiplay.sh`, FORK.md,
    this proposal. No hardware claims until verified.
-3. **First install on removable media.** CachyOS Handheld plus Omarchy
-   layer on USB-C SSD or stick. Checklist: boot, panel rotation,
-   Wi-Fi, audio, controller in Steam, suspend and resume, fan noise,
-   battery drain idle and in game.
+3. **Dual boot install, in place over SSH.** Omarchy installed
+   beside GameOS, into its own btrfs subvolume on the existing
+   partition where possible, so no partition resize is needed, with
+   its own boot entry on the shared EFI partition. No USB media
+   required: the whole install runs over SSH from another machine,
+   or from a USB-C SSD if preferred. GameOS remains the fallback
+   and the default until Omarchy is mastered. Removing Omarchy is
+   deleting a subvolume and a boot entry.
 4. **Sessions and OSK.** Gamescope boot default, desktop toggle,
    on-screen keyboard in menu and Wi-Fi fields.
 5. **oma-push.** Deploy script, Steam shortcut registration, Proton
    wrapper, tailnet access.
-6. **Internal drive install**, only after a week of the removable
-   install behaving, with a full GameOS disk image backed up first.
+6. **Clean internal install, optional and last.** Only after
+   dual boot has run well for at least a week, every pre-flight
+   check passes, a full GameOS disk image backup exists off
+   device, and the owner gives the go. Dual boot may simply remain
+   the permanent arrangement if GameOS still earns its place.
 7. **Publish.** README with install guide, screenshots, add to the
    Omarchy Ecosystem list, offer generic fixes upstream.
 
@@ -370,9 +377,10 @@ This section is for whoever implements this proposal, human or agent.
 Read this whole document first, then OSPIP002 for the game onboarding
 that sits on top. The job is to modify this fork so Omarchy is
 installable and usable on a SuiPlay0X1. Nothing in this section
-authorises wiping the internal drive of a real device: first install
-is removable media, per the phases above, and the device owner
-approves each hardware step.
+authorises wiping the internal drive of a real device: the target
+arrangement is dual boot beside GameOS until the fork is mastered,
+per the phases above, and the device owner approves each hardware
+step.
 
 ### Starting state
 
@@ -401,9 +409,8 @@ approves each hardware step.
    transform and scale for the 1200x1920 portrait panel. Every
    package name verified against the Arch or CachyOS repos before it
    goes in; no invented package names.
-3. **Install path.** A documented, scripted route from a fresh
-   CachyOS Handheld Edition install to this fork running on the
-   device: `docs/suiplay-install.md` plus an idempotent
+3. **Install path.** A documented, scripted route from stock GameOS to this fork dual booting beside it,
+   installed in place over SSH with no USB media required: `docs/suiplay-install.md` plus an idempotent
    `install/suiplay/bootstrap.sh` that applies the Omarchy layer,
    the quirk script, autologin with no LUKS, and the session toggle.
    Running it twice must be safe. If the Omarchy ISO route (Option B)
@@ -558,13 +565,15 @@ usability list before the launch is called successful.
 
 ### Definition of done
 
-A fresh install following `docs/suiplay-install.md` on removable
-media boots into the gaming session with working controller, panel
+A fresh dual boot install following `docs/suiplay-install.md`
+boots into the gaming session with working controller, panel
 the right way up, Wi-Fi, audio, suspend and resume, and fan control;
 the desktop toggle reaches Omarchy Hyprland with a working
 on-screen keyboard; a game pushed per OSPIP002 appears in the grid
-and plays. Then, and only then, internal drive install is proposed
-to the owner with a GameOS image backup taken first.
+and plays, with GameOS still bootable beside it. Then, and only
+then, a clean internal install may be proposed to the owner,
+through the full pre-flight, with a GameOS image backup taken
+first. Staying on dual boot permanently is a valid end state.
 
 ## References
 
