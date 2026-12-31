@@ -4,6 +4,13 @@ Status: Draft
 Date: 31 December 2026
 Fork: KovaForge/omarchy-suiplay, forked from omacom/omarchy
 
+**Read first, before implementing anything:**
+[docs/HARDWARE.md](../HARDWARE.md) is the hardware map for this
+device, probed live on the unit: every component, its driver, and a
+go / no-go compatibility rating per item, including the two real
+gaps (fan control via ayaneo-ec, TDP via ryzenadj). Agents must
+work from that document, not from assumptions about the hardware.
+
 ## Summary
 
 Turn the SuiPlay0X1 into a first-class Omarchy device: a handheld that
