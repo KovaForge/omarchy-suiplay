@@ -25,7 +25,7 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | `omarchy-suiplay-default omarchy` | BootNext 0001, GameOS still first, service enabled |
 | Restart from Omarchy | Omarchy opened by itself and answered on SSH in under a minute. The firmware had used up BootNext and left the order alone |
 | After 3 minutes of desktop | BootNext 0001 again, GameOS still first |
-| Tests | `suiplay/test-default`, 8 checks against stand-ins for the firmware and systemd |
+| Tests | `suiplay/test-default`, 11 checks against stand-ins for the firmware and systemd |
 
 - **The first session stopped without a shutdown.** After 80 minutes its log ends in the middle of normal messages, with no shutdown, sleep or kernel error. At about that moment a command over SSH switched the screen back on after the idle lock had turned it off. A freeze while the screen came back fits this, but it is not proven: holding the power button leaves the same log. Do not repeat that command before there is a way to catch the cause.
 - **Not tested:** waking the screen by touch after it has gone off, sleep, a desktop that fails on the device, and `restart-gameos` and `gameos` on the device.

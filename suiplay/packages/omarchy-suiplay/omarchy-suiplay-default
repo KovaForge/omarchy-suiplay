@@ -22,7 +22,7 @@ entry_for() {
   local found
   found=$(efibootmgr -v | FILE=$1 awk '
     /^Boot[0-9A-Fa-f]{4}/ && index(tolower($0), tolower(ENVIRON["FILE"])) { print substr($0, 5, 4) }')
-  [[ $found =~ ^[0-9A-Fa-f]{4}$ ]] || die "No single boot entry starts $1. Nothing was changed."
+  [[ $found =~ ^[0-9A-Fa-f]{4}$ ]] || die "No single boot entry starts $1, so the boot order was left alone."
   echo "$found"
 }
 order() { efibootmgr | sed -n 's/^BootOrder: *//p'; }
