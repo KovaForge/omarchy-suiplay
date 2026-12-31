@@ -34,7 +34,7 @@ All of it without the device.
 
 - That the built system starts at all. No virtual machine was used.
 - That the firmware keeps the boot order and honours the one-time start.
-- sudo, `unshare` and `systemd-inhibit` on GameOS, and that GameOS has `tar`. The scripts check for the tools before they do anything.
+- sudo, `unshare`, `systemd-inhibit` and `tar` on GameOS, where SELinux is enforcing. The scripts check for the tools before they do anything.
 - The transfer time over Wi-Fi. At the link speed in HARDWARE.md, expect 2 to 5 minutes for the install, and longer for the backup.
 
 ### Learned

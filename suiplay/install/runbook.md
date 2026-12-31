@@ -7,7 +7,7 @@ GameOS stays on the device, stays first, and is not changed. Omarchy gets its ow
 You need:
 
 - the SuiPlay in GameOS, on its charger, with its battery at 80 percent or more
-- an SSH key that signs in to it, and your password there
+- an SSH key that signs in to it, and your password there. The commands ask for the password. To have them read it from a private file instead, put `SUIPLAY_PASSWORD_FILE=/path/to/file` in front
 - `podman`, and 30GB free for the build
 - an **encrypted** drive with room for the backup: about 80GB without Steam games, half of it only while the copy is checked
 - a USB keyboard for the first start of Omarchy, because it has no on-screen keyboard yet
