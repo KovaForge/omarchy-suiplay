@@ -163,3 +163,57 @@ orientation and mapping details. That is a good place to start
 from, and the pre-flight checklist in OSPIP001 turns each row of
 this matrix into a verified check on the target system before any
 point of no return.
+
+## Compatibility rating
+
+Gap analysis rating for OSP, 31 December 2026. Categories:
+
+- **GO, fully compatible:** mainline driver, proven on this unit,
+  OSP ships it as is.
+- **GO after incorporating:** an existing driver, package, or
+  profile exists; OSP must package, pin, or configure it, no new
+  driver code.
+- **GO after programming:** no ready driver path; OSP writes or
+  ports code before this works.
+- **NO-GO for now:** cannot be relied on; do not design around it
+  until evidence changes.
+
+| Item | Rating | What it takes |
+| --- | --- | --- |
+| CPU, frequency scaling | GO, fully compatible | amd-pstate-epp mainline |
+| GPU, Vulkan, video decode | GO, fully compatible | amdgpu plus linux-firmware |
+| Display panel, modes, backlight | GO, fully compatible | amdgpu, EDID timings proven |
+| Landscape transform, touch rotation | GO after incorporating | gamescope and Hyprland transform config, touch mapping |
+| Wi-Fi 6E | GO, fully compatible | iwlwifi, proven 160MHz link |
+| Wi-Fi QR provisioning, concurrent AP | GO after programming | userspace first-run feature, radio capability to verify |
+| Bluetooth | GO, fully compatible | btusb, btintel, firmware present |
+| Speakers, headphone, mic | GO, fully compatible | ALC269VC HDA, PipeWire |
+| HDMI/DP audio | GO after incorporating | present, exercise during bring-up |
+| Controller pad, sticks, triggers | GO after incorporating | hid_nintendo plus pinned InputPlumber profile |
+| Extra buttons F15 to F18, volume, power | GO after incorporating | InputPlumber composite mapping |
+| Gyro | GO after incorporating | bmi323 iio plus profile mount matrix |
+| Touchscreen | GO, fully compatible | goodix_ts, orientation config only |
+| NVMe storage, btrfs subvolumes | GO, fully compatible | mainline |
+| USB-C, USB4, Thunderbolt | GO, fully compatible | xhci, thunderbolt module |
+| IP over Thunderbolt | GO after incorporating | bolt and network config, verify docked |
+| Battery reporting, charging | GO, fully compatible | ACPI BAT0 |
+| Suspend and resume | GO after incorporating | s2idle only, no deep S3; test cycles, Wi-Fi drop on sleep is expected |
+| Fan control | GO after incorporating | ayaneo-ec driver exists for AYANEO hardware; package it and verify fan response, fallback to programming if the EC map differs |
+| TDP control | GO after incorporating | ryzenadj exists; package and verify limits apply on 7840U |
+| On-screen keyboard | GO after programming | userspace, focus handling in Omarchy menu is the known hard part |
+| Boot menu, dual boot, fallback marker | GO after programming | systemd-boot or GRUB config plus boot-success service, all userspace |
+| GitHub sign-in, account creation | GO after programming | OAuth device flow in first-run setup, userspace |
+| microSD card reader | NO-GO for now | RTS525A reader present, no card tested, no mmc device seen; test with a real card before relying on it |
+| Fingerprint reader | NO-GO, not present | no device enumerates on this unit |
+| Deep sleep S3 | NO-GO | firmware offers s2idle only |
+| GameOS wallet and zkLogin under OSP | NO-GO by design | never touched; stays on GameOS |
+
+Overall: **GO.** No item the ambition depends on is a no-go. The
+fully compatible list covers every driver the device needs to be
+usable; the incorporating list is packaging and configuration; the
+programming list is userspace features, first-run setup, on-screen
+keyboard, boot fallback, with no kernel driver to write from
+scratch. The one item to watch is fan control: if the AYANEO EC
+map on this board differs, it moves from incorporating to
+programming, and the pre-flight checklist catches that before any
+point of no return.
