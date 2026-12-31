@@ -102,7 +102,7 @@ They are not part of the pad. The firmware sends them as keys on the AT keyboard
 | Button | Key from the firmware | InputPlumber's own map | On Omarchy-SuiPlay |
 | --- | --- | --- | --- |
 | LC | F21 | Extra pad button | The same. Omarchy does nothing with it |
-| RC | F22 | Extra pad button | F22, which shows or hides the on-screen keyboard, also on the lock screen. **Not tried on the device yet** |
+| RC | F22 | Extra pad button | F22, which shows or hides the on-screen keyboard, also on the lock screen. Tried with simulated presses on the desktop only |
 | Sui button | F23 | Guide | The same. InputPlumber calls it Aya Space |
 | Quick Access | F24 | Guide and A together | F24, which opens and closes the Omarchy menu |
 

@@ -16,8 +16,8 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 
 ## 31 December 2026, night: keyboard and unlocking by touch
 
-- **State of the device:** unchanged. This is not installed on it yet.
-- **Next step:** install `omarchy-suiplay` 0.1.0-6 and try it on the unlocked desktop. **Do not lock the device yet:** the lock screen turns the display off after 5 seconds without input and on again at the next touch, and the first session may have frozen at that. Unlock by hand, with a keyboard plugged in, only after the screen-off test.
+- **State of the device:** `omarchy-suiplay` 0.1.0-6 is installed, without a restart. The keyboard service runs, fcitx5 does not, and all three patches are in. With simulated presses, RC shows and hides the keyboard and Quick Access opens and closes the menu. The lock screen was not touched.
+- **Next step:** try it by hand on the unlocked desktop. **Do not lock the device yet:** the lock screen turns the display off after 5 seconds without input and on again at the next touch, and the first session may have frozen at that. Unlock by hand, with a keyboard plugged in, only after the screen-off test.
 
 Tested by simulated taps on a hidden 960x600 desktop, with the device's Hyprland version and Omarchy shell:
 
@@ -32,6 +32,9 @@ Tested by simulated taps on a hidden 960x600 desktop, with the device's Hyprland
 | Menu forward, back and close; notification swipe | Work |
 
 - **Not tested:** real fingers, the RC button, the Quick Access button on the lock screen, the service under systemd, and the keyboard after sleep.
+- **Typing does not work in the menu.** The keyboard opens under it, and a tap on a key closes the menu. Tapping the entries works. Omarchy has this as issue 9029.
+- **After an install without a restart,** the bar covers the top of a program that was already in full screen, until that program leaves and enters full screen again.
+- **To simulate touch,** use the range of the touchscreen itself: 0 to 799 and 0 to 1279, not the pixels of the screen.
 - **Rotation:** `touchdevice.transform` turns the touch device itself, so the lock screen and the keyboard get the same turn as the desktop. From Hyprland's code, not tried on the device.
 - **Changed on this device only:** fcitx5 does not start, because one session can have only one input method. Languages that need it cannot be typed.
 
