@@ -2,7 +2,7 @@
 
 The one place for hardware facts. Read from a real unit over SSH on 31 December 2026, running stock GameOS (43.20260916.0, Fedora 43 base, kernel 6.19.8), and compared with Omarchy's kernel packages (`linux-omarchy` 7.3.11 stable and 7.4.0 edge). Nothing on the device was modified.
 
-**Nothing here has been tested under Omarchy yet.** "Present" means the driver is in Omarchy's kernel, not that it has been seen working. If the device disagrees with this file, the device is right: fix the file in the same commit. `suiplay/probe` repeats the checks.
+**Most of this has not been tested under Omarchy yet.** What has been says so, with a date. "Present" means the driver is in Omarchy's kernel, not that it has been seen working. If the device disagrees with this file, the device is right: fix the file in the same commit. `suiplay/probe` repeats the checks.
 
 ## Verdict
 
@@ -30,8 +30,8 @@ It is a rebranded AYANEO 2S with a different BIOS.
 | Radeon 780M (Phoenix1) | `amdgpu` | Present | Check in the trial |
 | Panel, 1200x1920 portrait, 60Hz | `amdgpu`, backlight `amdgpu_bl1` | Present | Rotation, packaged |
 | Touchscreen, Goodix `GDIX1002` | `goodix_ts` | Works, ten taps by hand on 31 December 2026 | None |
-| Built-in controller, USB `045e:028e` | `xpad` | Present | Test, also after sleep |
-| Side buttons and volume, on the AT keyboard | `atkbd` | Built in | Test |
+| Built-in controller, USB `045e:028e` | `xpad` | Works, every button by hand on 31 December 2026 | Test after sleep |
+| Four extra buttons and volume, on the AT keyboard | `atkbd` | Built in, the four buttons work | Test volume |
 | Motion sensor, `bmi323` | `bmi323_i2c` | Present | Profile correction, packaged |
 | Intel AX210 Wi-Fi | `iwlwifi` | Present | Test hotspot |
 | Intel AX210 Bluetooth | `btusb`, `btintel` | Present | Test pairing and reconnect |
@@ -56,26 +56,12 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 ## Controller, buttons and motion
 
 - The built-in controller is a USB **Xbox 360 pad** on internal port 1-4, driven by `xpad`. `hid_nintendo` is loaded on GameOS but drives nothing. InputPlumber turns the pad into an Xbox Elite pad.
-- The four extra buttons send F21, F22, F23 and F24 on this BIOS. GameOS renames them to F15 to F18 with a file of its own (`59-sui.hwdb`), which is why they look like F15 to F18 there.
-- **Do not copy GameOS's controller profile to Omarchy.** It expects the renamed buttons, so without GameOS's extra file all four would stop working. InputPlumber's own SuiPlay0X1 profile (checked in 0.85.0 and its main branch) expects F21 to F24, and is right.
+- InputPlumber starts by itself on this device, through its own udev rule. It hides the original pad (its device node has no permissions), so programs see only the Elite pad.
 - InputPlumber's profile is wrong about one thing: it looks for a BMI0160 or bmi260 motion sensor, and this device has a `bmi323`. The profile in `suiplay/` corrects that and uses GameOS's mounting directions for the sensor.
-- InputPlumber starts by itself on this device, through its own udev rule.
-- **Tested by hand on 31 December 2026,** in Chrome on Omarchy. Numbers are those of the browser's standard gamepad:
 
-| Control | What a program gets |
-| --- | --- |
-| A, B, X, Y | 0, 1, 2, 3 |
-| Bumpers L1, R1 | 4, 5 |
-| Triggers L2, R2 | 6, 7 |
-| View, Menu | 8, 9 |
-| Sticks pressed in, left and right | 10, 11 |
-| D-pad up, down, left, right | 12, 13, 14, 15 |
-| Sticks | Axes 0 and 1 left, 2 and 3 right. Up is negative |
-| Sui button, the water drop (F23) | 16, the Guide button |
-| LC, RC (F21, F22) | Extra buttons 710 and 708 of the Elite pad. A browser does not see them |
-| Quick Access, two short lines (F24) | The key F24, which opens the Omarchy menu |
+### Where each button is
 
-**Where each button is,** screen facing you. Names are those of the leaflet in the box, read from photos and an unboxing video.
+Screen facing you. Names are those of the leaflet in the box, read from photos and an unboxing video.
 
 | Place | Buttons |
 | --- | --- |
@@ -83,10 +69,65 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 | Front right, top to bottom | Y, X, B, A, right stick, then a pill in two halves: the **Sui button** (water drop, the larger left half) and **Quick Access** (two short lines, the smaller right half) |
 | Top edge, left to right | L2 and L1, LC (small, blue), power (flush, dark oval), volume (long, blue), microphone, USB-C, charge light, USB-C, air outlet, RC (small, blue), R1 and R2 |
 
-- The Sui button is what InputPlumber calls Aya Space.
-- Power and volume were not part of the button test.
-- InputPlumber's own map sends Quick Access as Guide and A together, so it also pressed A in a game. `omarchy-suiplay-buttons.yaml` corrects that. RC and Aya Space were checked with simulated presses, the rest by hand.
-- While InputPlumber restarts, programs see the original Xbox 360 pad for a moment. A game has to cope with a pad that is replaced.
+### What each button sends
+
+Measured on Omarchy on 31 December 2026 with InputPlumber 0.85.0 and the profile in `suiplay/`. "Linux" is the event code on the pad `Microsoft X-Box One Elite 2 pad`, for a native program. "Browser" is the number in the browser's standard gamepad, read in Chrome.
+
+| Control | Linux | Browser |
+| --- | --- | --- |
+| A | 304 `BTN_SOUTH` | 0 |
+| B | 305 `BTN_EAST` | 1 |
+| X | 307 `BTN_NORTH` | 2 |
+| Y | 308 `BTN_WEST` | 3 |
+| L1, R1 | 310 `BTN_TL`, 311 `BTN_TR` | 4, 5 |
+| L2, R2 | Axis 2 `ABS_Z`, axis 5 `ABS_RZ` | 6, 7 |
+| View | 314 `BTN_SELECT` | 8 |
+| Menu | 315 `BTN_START` | 9 |
+| Left stick, right stick pressed in | 317 `BTN_THUMBL`, 318 `BTN_THUMBR` | 10, 11 |
+| D-pad up, down | Axis 17 `ABS_HAT0Y`, -1 and 1 | 12, 13 |
+| D-pad left, right | Axis 16 `ABS_HAT0X`, -1 and 1 | 14, 15 |
+| Left stick | Axes 0 and 1, up is negative | Axes 0 and 1, up is negative |
+| Right stick | Axes 3 and 4, up is negative | Axes 2 and 3, up is negative |
+| Sui button | 316 `BTN_MODE` (Guide) | 16 |
+| LC | 710 | Not visible |
+| RC | 708 | Not visible |
+| Quick Access | Not on the pad. Key 194 `KEY_F24` on `InputPlumber Keyboard` | Not on the pad |
+
+X and Y look swapped by name: the kernel calls 307 "north" and 308 "west", but on an Xbox pad they are X and Y.
+
+### The four extra buttons
+
+They are not part of the pad. The firmware sends them as keys on the AT keyboard, and InputPlumber turns them into what is in the table above.
+
+| Button | Key from the firmware | InputPlumber's own map | On Omarchy-SuiPlay |
+| --- | --- | --- | --- |
+| LC | F21 | Extra pad button | The same. Omarchy does nothing with it |
+| RC | F22 | Extra pad button | The same. Omarchy does nothing with it |
+| Sui button | F23 | Guide | The same. InputPlumber calls it Aya Space |
+| Quick Access | F24 | Guide and A together | F24, which opens and closes the Omarchy menu |
+
+- Guide and A together also pressed A in whatever was open. `omarchy-suiplay-buttons.yaml` corrects that, and `hypr.lua` binds the key (`code:202`, which is 194 plus 8).
+- GameOS renames the four to F15 to F18 with a file of its own (`59-sui.hwdb`), which is why they look like F15 to F18 there.
+- **Do not copy GameOS's controller profile to Omarchy.** It expects the renamed buttons, so without GameOS's extra file all four would stop working. InputPlumber's own SuiPlay0X1 profile (checked in 0.85.0 and its main branch) expects F21 to F24, and is right.
+
+### Power and volume
+
+Read from the settings, **not pressed yet**.
+
+- Power is an ACPI button, outside InputPlumber. Omarchy tells the system to ignore it and opens its power menu instead.
+- Volume comes from the AT keyboard through InputPlumber, and Omarchy changes the volume with it.
+
+### For games and other programs
+
+- Native programs can use every button in the table. A web page cannot use LC, RC or Quick Access.
+- Leave Quick Access alone: the desktop takes it for the menu.
+- While InputPlumber restarts, the pad disappears, programs see the original Xbox 360 pad for a moment, and then a new Elite pad. A game has to cope with a pad that is replaced.
+
+### How it was tested
+
+- By hand: every button on the front, L1, R1, L2, R2, and Quick Access opening the menu. The codes of LC and RC were also seen by hand, but nobody noted which side sent which. The sides in the tables come from the leaflet's names and InputPlumber's map.
+- With simulated presses: F21, F22 and F23 written to the AT keyboard's event node as root, while reading the Elite pad. That repeats the check without touching the device.
+- Not tested: any button after sleep, and in the firmware or boot menus.
 
 ## Touch
 
