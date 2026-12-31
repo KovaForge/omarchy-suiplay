@@ -1,791 +1,390 @@
 # OSPIP001: Omarchy on the SuiPlay0X1
 
-Status: Draft
+Status: Reviewed twice on 31 December 2026 ([review](OSPIP001-review-opus.md))
 Date: 31 December 2026
 Fork: KovaForge/omarchy-suiplay, forked from omacom/omarchy
 
-**Read first, before implementing anything:**
-[docs/HARDWARE.md](../HARDWARE.md) is the hardware map for this
-device, probed live on the unit: every component, its driver, and a
-go / no-go compatibility rating per item, including the two real
-gaps (fan control via ayaneo-ec, TDP via ryzenadj). Agents must
-work from that document, not from assumptions about the hardware.
+**Read first:** [HARDWARE.md](../HARDWARE.md) for what the device reports, and [OSPIP001-progress.md](OSPIP001-progress.md) for where the work stands.
 
 ## Summary
 
-Turn the SuiPlay0X1 into a first-class Omarchy device: a handheld that
-boots into a controller-first gaming session for playing, drops into the
-full Omarchy Hyprland desktop for tinkering, and accepts game builds
-pushed over SSH from a development machine with one command.
+Turn the SuiPlay0X1 into a first-class Omarchy device: a handheld that starts in a controller-first gaming session, switches to the full Omarchy desktop, and accepts game builds pushed over SSH with one command.
 
-Nobody has published Omarchy on a SuiPlay. The closest precedents are
-deckarchy on the Steam Deck, moarchy and omarchy-mobile on phones, and
-Omarchy packages layered on CachyOS on the Legion Go 2. This proposal is
-the SuiPlay equivalent, following the same shape: handheld kernel and
-quirks underneath, Omarchy desktop layer on top, upstream merges kept
-clean.
+The device runs stock Omarchy plus one add-on package, `omarchy-suiplay`, which holds everything specific to this hardware. It is proven on an external SSD before the internal drive is touched, and GameOS stays installed beside it.
 
-## The device
-
-- SuiPlay0X1, AYANEO 2S class hardware
-- AMD Ryzen 7 7840U, Radeon 780M, 16GB RAM, 512GB SSD
-- 7 inch 1920x1200 IPS panel, portrait-mounted like most handhelds
-- Ships with Playtron GameOS, a Fedora Atomic based gaming OS with
-  Steam, Epic and GOG integration and Sui wallet features
-- GameOS already exposes SSH (Settings, Advanced, Remote Access, user
-  `playtron`) and sideloads local games from
-  `~/.local/share/playtron/apps/local/` via a `gameinfo.yaml` per game
-
-GameOS is good at being a console and bad at being a computer. The
-library misses games, there is no desktop, and the immutable base fights
-anyone who wants pacman, a tiling window manager, or their own builds in
-the launcher. The hardware is a PC. It should be usable as one.
+Nobody is known to have published Omarchy on a SuiPlay. Nothing in this plan has run on the device yet, apart from read-only checks.
 
 ## Goals
 
-1. **Push any game I build over SSH.** One command from my Omarchy
-   machine builds, rsyncs the game to the device, registers it in the
-   launcher, and it is playable with the controller. Linux x86_64 builds
-   run natively, Windows builds run through Proton.
-2. **Console when playing, Omarchy when working.** Boot into a gamescope
-   Steam session, controller-first, no keyboard needed. One action
-   switches to the Omarchy Hyprland desktop, one action switches back.
-3. **Handheld hardware actually works.** Controller mapping, fan
-   control, TDP, suspend and resume, panel rotation and scaling, audio,
-   Wi-Fi, Bluetooth, battery reporting.
-4. **No friction at boot.** No LUKS passphrase, autologin, straight into
-   the gaming session. Anyone can pick it up and play.
-5. **Track upstream Omarchy.** Merge upstream releases, keep the fork
-   diff small and device-specific, offer generic fixes back upstream.
-6. **Reversible.** GameOS stays recoverable. First install goes on a
-   USB-C SSD or stick, internal drive untouched until the fork
-   proves itself on hardware.
+1. **Push any game I build over SSH.** One command builds the game, copies it to the device and adds it to the launcher, playable with the controller. OSPIP002 covers this.
+2. **Console when playing, Omarchy when working.** Start in a gamescope Steam session with no keyboard needed. One action switches to the Hyprland desktop, and one switches back.
+3. **Handheld hardware works.** Controller, fan, suspend and resume, screen rotation and scaling, audio, Wi-Fi, Bluetooth and battery reporting.
+4. **No friction at start-up.** No passphrase and no login prompt. Anyone can pick it up and play.
+5. **Track upstream Omarchy.** Keep the difference small and specific to this device, and offer generic fixes upstream.
+6. **Reversible.** GameOS stays installed and startable. The internal drive is untouched until the external trial passes.
 
 ## Non-goals
 
-- Sui wallet, zkLogin, or any blockchain integration. That is GameOS's
-  job and it can keep it.
-- Supporting every AYANEO model on day one. SuiPlay0X1 first, AYANEO 2S
-  second if the quirks carry over, generic handhelds later.
-- Replacing Steam or gamescope. Use them, they are the right tools.
-- A new installer. Omarchy installs from its ISO; this fork adds a
-  hardware quirk path and a session, not a distribution.
-
-## Prior art
-
-- **deckarchy** (Steam Deck): Neptune kernel installer plus Omarchy.
-  Proves the pattern, but it is Deck-specific and Omarchy 4 dropped the
-  install path it relied on.
-- **moarchy / omarchy-mobile** (PinePhone, Pixel): vendored Omarchy
-  config layer on a foreign base, mobile UI on top. Proves the config
-  layer travels.
-- **Legion Go 2 reports**: Omarchy packages layered on CachyOS, live
-  Hyprland session, bugs are shell scaling and on-screen keyboard focus,
-  not boot failures. Closest map for this fork.
-- **Bazzite on SuiPlay0X1**: full device support since fall 2025, but a
-  26 second suspend delay on the stock kernel. The CachyOS handheld
-  kernel (`linux-cachyos-deckify`) makes suspend instant on this exact
-  device, which settles the kernel question below.
-- **Rare OS**: Bazzite-based, built for SuiPlay0X1, keeps the Sui
-  wallet. Its stock-GameOS switch has not been run on real hardware
-  yet. Interesting, not a base to build on.
-- **gameos-unlock**: KDE Plasma desktop inside GameOS via SSH. Good
-  stopgap, still an immutable Fedora base with no pacman.
-
-## Design
-
-### Base and kernel
-
-Arch underneath, because Omarchy is Arch and pacman is the point.
-Kernel is the one real decision:
-
-- Option A: CachyOS Handheld Edition as the base system, Omarchy layer
-  installed on top. Gets the deckify kernel with the suspend fix, LAVD
-  scheduler, Limine with snapshots, and handheld hardware detection.
-  AYANEO support is stated as general, not directly tested by CachyOS.
-- Option B: stock Omarchy ISO install, then swap in
-  `linux-cachyos-deckify`. Cleaner Omarchy lineage, more manual quirk
-  work, and the ISO assumes a keyboard and encrypts by default.
-
-Recommendation: Option A for the first hardware bring-up, because
-suspend working matters more than lineage purity. Revisit once the
-quirk script exists; if the quirk script plus deckify kernel is the
-whole delta, Option B becomes a documented alternative.
-
-Either way: no LUKS, autologin, Limine, btrfs snapshots so a bad update
-is a reboot away from fixed.
-
-### Hardware quirk script
-
-Follow the existing Omarchy pattern (`install/hardware/asus-rog.sh`
-gated by `bin/omarchy-hw-asus-rog`):
-
-- `bin/omarchy-hw-suiplay`: DMI match for the SuiPlay0X1. Exact
-  `product_name` and `product_family` strings are unknown until read
-  off the device; AYANEO 2S strings are the fallback match.
-- `install/hardware/suiplay.sh`, wired into
-  `install/hardware/all.sh`, installs and configures:
-  - InputPlumber for controller mapping, so the built-in pad presents
-    as a standard Xbox-style controller to Steam and games
-  - ayaneo-ec driver for fan control (SuiPlay0X1 support merged
-    upstream for kernel 7.5; package or DKMS until the kernel carries
-    it)
-  - TDP control wired to a keybind and the bar
-  - panel transform and scale in Hyprland monitor config, since the
-    panel is portrait-mounted and dense
-  - audio tuning if the stock profile is wrong, verified on hardware
-    before adding anything
-
-### Sessions
-
-Two sessions, one toggle:
-
-- **Gaming session**: gamescope running Steam Big Picture, the
-  controller-first console face. This is the boot default.
-- **Desktop session**: Omarchy Hyprland exactly as on a laptop, bar,
-  menu, themes, keybinds.
-
-Switching is a menu item, a keybind, and a long-press or combo on the
-controller if InputPlumber can surface one. Gamescope also wraps
-individual games launched from the desktop, so resolution and refresh
-behave per game.
-
-### On-screen keyboard
-
-Known handheld failure: the Omarchy menu takes exclusive keyboard
-focus, so the first on-screen keyboard tap dismisses the menu instead
-of typing (upstream issues #9029 and #9756, fixes proposed in #9135
-and #9757). The fork needs a layer-shell OSK that works in the menu,
-the Wi-Fi passphrase field, and the lock screen, or it needs to carry
-the upstream fix until it merges. A Bluetooth keyboard is a workaround,
-not a solution, on a device with no keyboard.
-
-### SSH game deploy
-
-The headline developer feature. From the development machine:
-
-```
-oma-push ./my-game
-```
-
-Which does:
-
-1. rsync the build to `~/Games/my-game/` on the device over SSH,
-   incremental, so rebuilds push only what changed
-2. read or generate a `gameinfo.yaml` (name, executable, optional
-   artwork), the same shape GameOS uses, so existing sideload folders
-   carry over
-3. register the game with Steam as a non-Steam shortcut and drop a
-   desktop entry, so it appears in both the gaming session and the
-   Omarchy launcher
-4. optionally launch it immediately with `--run`, wrapped in gamescope
-   at panel resolution
-
-Windows executables get a Proton wrapper automatically. The device
-joins the tailnet, so `oma-push` works from anywhere, not just the
-home network. SSH keys only, no password auth.
-
-The same mechanism serves emulators, DRM-free games, and anything else
-that is a folder with an executable in it. If it runs on Linux or under
-Proton, it can be pushed.
-
-### Updates
-
-`omarchy update` as usual, snapshots before, rollback from Limine if a
-kernel or Hyprland update breaks the handheld bits. The fork merges
-upstream Omarchy releases on the quattro branch and keeps device
-changes in the quirk script, session files, and this proposal series,
-so merges stay boring.
-
-### Reverse engineering with REA
-
-Most of this fork is open source and documented: Omarchy, Hyprland,
-gamescope, the kernel drivers. The unknowns are the closed or
-undocumented parts of the stock system, and those are what
-[REA](https://github.com/morluto/rea) is for. REA is a reverse
-engineering toolkit for coding agents, MCP server plus CLI, covering
-native binaries through Hopper, Ghidra or IDA, firmware, and runtime
-inspection with Frida or GDB on Linux, with evidence cited per finding.
-
-Targets, in order:
-
-1. **playserve and the local games path.** Why owned games go missing
-   from the GameOS library, how sideloaded games are registered and
-   launched, what the session switch actually does. This informs
-   oma-push and the session toggle design.
-2. **EC, fan and TDP control.** ayaneo-ec support for the SuiPlay0X1
-   is new upstream. If fan curves or TDP limits misbehave on real
-   hardware, trace what the stock GameOS binaries write to the EC
-   instead of guessing register values.
-3. **Controller and fingerprint quirks.** If InputPlumber mapping or
-   the fingerprint reader needs device-specific handling, trace what
-   GameOS sends them.
-4. **Practice environments.** REA can build a local copy of a recorded
-   Linux desktop session for an agent to practise against, useful for
-   testing the session toggle and menu on-screen keyboard behaviour
-   without the physical device in the loop.
-
-Out of scope for REA: the Sui wallet, zkLogin and PACT attestation.
-That is Playtron and Sui's business. We reverse only what we need for
-interoperability with hardware we own, and findings that matter get
-written up in this proposal series with the evidence attached.
-
-REA is installed on the development machine, not the device:
-`npx rea-agents setup`, pointed at binaries copied off the SuiPlay
-over SSH during phase 1 recon.
-
-## Phases
-
-1. **Recon on stock GameOS.** Enable Remote Access, SSH in, record DMI
-   strings, panel modes, input devices, EC behaviour, and confirm
-   sideloading a home-built game works. Copy the playserve and EC
-   control binaries off for REA analysis. This also delivers SSH
-   deploy on day one, before any reformat.
-2. **Fork scaffolding.** `omarchy-hw-suiplay`, `suiplay.sh`, FORK.md,
-   this proposal. No hardware claims until verified.
-3. **Dual boot install, in place over SSH.** Omarchy installed
-   beside GameOS, into its own btrfs subvolume on the existing
-   partition where possible, so no partition resize is needed, with
-   its own boot entry on the shared EFI partition. No USB media
-   required: the whole install runs over SSH from another machine,
-   or from a USB-C SSD if preferred. GameOS remains the fallback
-   and the default until Omarchy is mastered. Removing Omarchy is
-   deleting a subvolume and a boot entry.
-4. **Sessions and OSK.** Gamescope boot default, desktop toggle,
-   on-screen keyboard in menu and Wi-Fi fields.
-5. **oma-push.** Deploy script, Steam shortcut registration, Proton
-   wrapper, tailnet access.
-6. **Clean internal install, optional and last.** Only after
-   dual boot has run well for at least a week, every pre-flight
-   check passes, a full GameOS disk image backup exists off
-   device, and the owner gives the go. Dual boot may simply remain
-   the permanent arrangement if GameOS still earns its place.
-7. **Publish.** README with install guide, screenshots, add to the
-   Omarchy Ecosystem list, offer generic fixes upstream.
-
-## Risks and unknowns
-
-- Exact DMI strings, panel transform, and audio profile are unknown
-  until phase 1 reads them off the device.
-- CachyOS Handheld does not directly test AYANEO; the deckify kernel
-  suspend fix is verified by one SuiPlay owner, not by CachyOS.
-- ayaneo-ec fan control may need packaging until kernel 7.5 lands in
-  the base.
-- Anti-cheat titles (Fortnite, Roblox) will not run under Proton. That
-  is a Windows problem, out of scope.
-- Omarchy 4 shell scaling on dense handheld panels has open upstream
-  bugs; the fork may carry workarounds that later get dropped.
-- Reformatting removes GameOS recovery partitions. Mitigated by the
-  removable-media-first rule and a full disk image backup.
-
-### Onboarding the KovaForge games
-
-The first games this fork exists to run are in the
-[kovaforge-games](https://github.com/orgs/kovaforge-games/repositories)
-org:
-
-| Repo | Stack | Game |
-| --- | --- | --- |
-| g001-racing | TypeScript | racing |
-| g002-racing-roadster | TypeScript | racing |
-| g003-vehicle-legends | HTML, three.js | open-world 3D driving |
-| g004-slipshot | TypeScript | |
-| g005-black-swan-run | TypeScript, three.js | open-world driving set in Perth |
-| g006-red-horizon | TypeScript | shared-world survival, Earth to Mars to Moon |
-| g007-rooftop-rivals | JavaScript, Blood, three.js | rooftop artillery duel |
-
-They are web games, which changes the deploy shape in a good way. No
-Proton, no native builds, no per-game packaging:
-
-1. `oma-push` builds the game on the development machine and rsyncs
-   the static output to `~/Games/<game>/` on the device.
-2. The launcher entry opens the game full-screen in a kiosk browser
-   under gamescope at panel resolution, or serves it locally and
-   points the kiosk at localhost for games that need a server
-   (g006 shared-world).
-3. Controller input comes through the Gamepad API. InputPlumber
-   already presents the built-in pad as an Xbox-style controller, so
-   games that read a standard gamepad work unchanged. Games that only
-   read keyboard and mouse get an InputPlumber profile mapping sticks
-   and buttons to keys, shipped per game in the repo.
-4. Each game repo carries a `gameinfo.yaml` (name, entry point,
-   artwork, input profile) so onboarding a new game is adding that
-   file and running `oma-push`.
-
-Onboarding order: newest first (g007, g006, g005), since those are the
-ones under active development, then the back catalogue. A game is
-onboarded when a player can pick it from the gaming session with the
-controller and play it start to finish without a keyboard.
-
-## Phase 1 recon findings, 31 December 2026
-
-Read off the device over SSH from the development machine, stock
-GameOS, nothing modified:
-
-- DMI: `sys_vendor` Mysten Labs, Inc., `product_name` SuiPlay0X1,
-  `product_family` empty, `board_name` SuiPlay0X1, BIOS 2.19_S20
-  dated 19 February 2025. The hardware match is
-  `product_name == SuiPlay0X1`, no guessing needed.
-- CPU Ryzen 7 7840U, 16 threads, 14GiB RAM usable, 476.9GB NVMe:
-  600M EFI, 1G /boot, 475.4G btrfs for /var/home and /var. 386G free.
-  No SD card inserted.
-- Panel on eDP-1, native mode 1200x1920 portrait, confirming the
-  transform requirement. Goodix capacitive touchscreen.
-- OS: Fedora 43 Atomic, Playtron GameOS 43.20260916.0, kernel
-  6.19.8 Nobara build. Previous deployment 43.20260317.0 retained
-  for rollback.
-- InputPlumber is already the input stack, with device profiles
-  `24-playtron-suiplay0x1_v2.yaml` and `50-suiplay_0x1.yaml` shipped,
-  presenting Xbox 360 and Xbox One Elite 2 pads plus mouse, keyboard
-  and touchscreen devices. The fork reuses these profiles rather than
-  writing new ones.
-- playserve runs as a user service from `/usr/bin/playserve`.
-  Sideload directory `~/.local/share/playtron/apps/local/` exists and
-  is empty. Gamescope session is `gamescope-session-plus`.
-- No fan or PWM hwmon device is exposed, and no ayaneo-ec module is
-  loaded. Fan control on stock GameOS is invisible from userspace,
-  which makes the EC a REA target and ayaneo-ec a hard requirement
-  for the fork.
-- Battery `Li-ion Real Battery`, reporting normally. Wi-Fi is Intel,
-  iwlwifi. Steam library present with games installed, 54G.
-- Secure Boot is disabled and the firmware is in Setup Mode, so
-  booting another OS needs no key enrolment. Boot entries include a
-  Windows Boot Manager stub and removable device boot.
-- No MMC device is present: there is no usable microSD slot from
-  Linux, so removable-media installs go on a USB-C SSD or stick.
-  USB4/Thunderbolt tunnels are present on both sides.
-- Wi-Fi and Bluetooth are Intel AX210. NVMe is a DRAM-less Phison
-  PS5021-E21. Battery design 49.1Wh, full charge 46.9Wh, about 96
-  percent health, drawing about 10W at the desktop.
-- The built-in pad is a Nintendo Pro Controller internally, remapped
-  by InputPlumber, with a bmi323 IMU for gyro and extra keys F15 to
-  F18 plus volume keys on the keyboard device. Gyro aiming is
-  available to games that ask for it.
-- playserve is an 82MB unstripped ELF, and its plugins (epic, gog,
-  local, SteamBus) live in /usr/share/playtron/plugins. Unstripped
-  makes it a clean REA target.
-- Epic library present with Fall Guys installed, alongside the Steam
-  library. CPU governor is amd-pstate-epp powersave; idle package
-  temperature about 38C.
-
-## Open questions
-
-- CachyOS base (Option A) or Omarchy ISO plus kernel swap (Option B)
-  for the published install path?
-- Does InputPlumber expose a usable combo for session switching on
-  this pad, or is the toggle menu-only?
-- Should `oma-push` live in this fork or as a standalone tool other
-  handheld forks can adopt?
-- AYANEO 2S as a second target in the same fork, or a sibling fork?
-
-
-
-Hardware and driver status, verified on device, is in
-[docs/HARDWARE.md](../HARDWARE.md): Wi-Fi, audio, display,
-controller, gyro, touch, storage, and the two real gaps, fan
-control and TDP.
-
-## Prior art: omarchy-mobile and friends
-
-Researched 31 December 2026. Three projects carry the name; the
-substantial one renamed itself.
-
-- **Omamobile** (omamobile/omamobile, formerly omarchy-mobile,
-  renamed at Omarchy's author's request) runs native Omarchy on
-  phones, reference Pixel 7 Pro, Arch Linux ARM, Hyprland, mainline
-  kernel, developer previews since November 2026. Lessons worth
-  taking:
-  - **Stock system stays as the way back.** They install only to
-    slot B and userdata; stock Android on slot A is never touched.
-    Our dual boot beside GameOS is the same discipline.
-  - **A device descriptor per device** (`device/<codename>/` with
-    `device.conf`, bring-up notes, one plan per subsystem), shared
-    shell and policy separate from per-device hardware work. Our
-    equivalent: `install/hardware/suiplay.sh` plus a device
-    directory if a second handheld ever joins.
-  - **Patches as a family, re-applied by pacman hook.** Their
-    Omarchy touch patches live in `patches/omarchy/`, versioned by
-    Omarchy release family, re-applied after every upgrade, and
-    written to send upstream. Better than a silently diverging
-    fork diff; adopt for OSP's Omarchy changes.
-  - **Signed package repository and held versions.** A signed
-    `[omamobile]` pacman repo for the shell, device support, and
-    patched mesa/hyprland, with Omarchy held at the version their
-    patches were checked against. This is what self-sufficient
-    looks like in practice, and `omarchy update` works on the
-    phone, kernel included.
-  - **AGENTS.md as a safety contract.** Their agent rules are
-    non-negotiable and specific: ask the human before every reboot
-    or irreversible write, announce anything that affects the
-    screen, public repos mean everything committed is published,
-    serials and backups never checked in. Our pre-flight checklist
-    is the same idea; an AGENTS.md in this repo should carry it
-    where an implementing agent will actually read it.
-  - **Hardware matrix as public status.** docs/DEVICES.md lists
-    every subsystem per device, works or not, with notes. Adopt a
-    hardware status table in the README and keep it honest.
-  - **Installer discipline.** Dry run first, serial pinned, device
-    codename typed, allowlist of partitions it may write, signed
-    release bundles. Our in-place installer should have the same
-    shape: dry run, DMI check typed confirmation, allowlisted
-    subvolumes and boot entries only.
-  - **Power baselines measured, not vibes.** docs/POWER-BASELINES.md
-    records full discharges per device. OSP should measure battery
-    life the same way before claiming it.
-- **SimonSchubert/omarchy-mobile** runs unmodified upstream Omarchy
-  on Hyprland in an aarch64 VM with a mobile UI built on top as one
-  Quickshell plugin, rather than instead of the desktop; its
-  sibling moarchy does the PinePhone on Sway. Lesson: build the
-  handheld UI as a plugin on top of stock Omarchy where possible,
-  so pointing back at the stock bar restores desktop Omarchy, and
-  vendor upstream at a pinned commit in a manifest instead of
-  drifting. Their manifest.toml pin is worth copying.
-- **Cube-Oakley/omarchy-mobile** brings up OnePlus and Pixel phones
-  with a shared touch shell in `overlay/mobile/` and per-device
-  directories, same separation as Omamobile. Lesson repeated:
-  shared shell, device work isolated, serials and firmware never
-  checked in.
-- **omarchy-hotspot** does concurrent station plus access point
-  Wi-Fi with QR-code join as a Quickshell plugin. Directly relevant
-  to first-run QR provisioning: the pattern exists in the Omarchy
-  ecosystem already, study it before writing our own.
-
-Net: OSP is not the first to put Omarchy on a handheld-shaped
-device, and the projects ahead of us converged on the same answers
-we did: stock system as fallback, device descriptors, patch
-families with hooks, signed repos, agent safety contracts, honest
-hardware matrices. Adopt those shapes and spend our novelty budget
-on the gaming session and game push, where nobody else is working.
-
-
-## Safety guarantee: the device must never become unusable
-
-The owner's biggest fear, stated plainly: deploy this and the
-device becomes unusable, a waste. This section is the contract
-that prevents that. It overrides schedule pressure, elegance, and
-curiosity.
-
-1. **GameOS is never modified.** OSP installs beside it, in its
-   own subvolume, with its own boot entry. GameOS partitions,
-   deployments, and boot entry are not resized, patched, or
-   deleted until OSP is mastered and the owner separately decides
-   otherwise through the full pre-flight. At every moment before
-   that decision, the device can boot stock GameOS exactly as it
-   does today.
-2. **GameOS stays the default boot** until OSP has proven itself
-   over at least a week of real use and the owner flips the
-   default personally. A broken OSP install is an inconvenience at
-   a boot menu, never a brick.
-3. **Automatic fallback.** OSP carries a boot-success marker: a
-   boot that does not reach a healthy session within a set time,
-   or fails twice in a row, returns the default to GameOS without
-   anyone touching a keyboard. The owner never has to rescue the
-   device from a boot loop.
-4. **Recovery is rehearsed before it is needed.** Full disk image
-   backup off device, checksum verified, restore proven by
-   mounting and reading it back, before the first write to the
-   internal drive. The recovery procedure is written down in the
-   repo and tested on the dual boot layout itself: delete OSP,
-   boot GameOS, device exactly as before.
-5. **Every write is allowlisted and dry-run first.** The installer
-   may write only its own subvolume, its own EFI boot entry, and
-   its own files. It refuses to run if the DMI identity does not
-   match, if mains power is absent, if the backup is missing, or
-   if any pre-flight item is unevidenced. Dry run shows every
-   command before any of them execute.
-6. **No step requires the device to be opened**, no firmware is
-   flashed, no calibration or identity data is touched, and the
-   wallet and account state on GameOS are never read or moved.
-7. **If in doubt, stop.** Any unexpected result during install or
-   bring-up halts work with the device left booting GameOS, and
-   the owner decides what happens next. A paused project is a
-   success compared to a dead device.
-
-The test of this guarantee is simple: at any point, for any
-reason, the owner can power the device on, choose GameOS, and hand
-it to a player. If a proposed step would break that, the step does
-not happen.
+- Sui wallet, zkLogin or any blockchain integration.
+- Other AYANEO models. The AYANEO 2S is a later, separate decision.
+- Replacing Steam or gamescope.
+- A new distribution, a custom ISO or a custom kernel.
+- Manual fan curves and power-limit (TDP) controls in the first version.
+- Games with anti-cheat that refuses Proton.
 
 ## Decisions settled
 
-Settled by the owner on 31 December 2026. These override earlier
-recommendations and open questions where they conflict.
+Settled by the owner on 31 December 2026. The notes say how the reviewed plan meets each one.
 
-1. **Fully self-sufficient.** Omarchy-SuiPlay (OSP) must have it
-   all in this fork: kernel configuration and any kernel patches,
-   drivers, firmware, InputPlumber profile, fan control, sessions,
-   installer, and first-run setup. No depending on another distro's
-   handheld quirks being present, and no step that only works
-   because some external project happens to ship the right package.
-   If a component is needed for usability, this fork packages it,
-   pins it, or carries the patch, and FORK.md says where it came
-   from and how it is updated. The install must work offline once
-   the packages are on the device.
-2. **Disk allocation.** No games are being installed on GameOS,
-   because none of them really work there. GameOS keeps only basic
-   space, enough for itself, its updates, and rollback, and the
-   rest of the drive is allocated to OSP. The exact split is set
-   during pre-flight from measured GameOS usage plus headroom, and
-   any partition resize follows the go / no-go checklist.
-3. **Boot menu timeout 30 seconds**, long enough to choose
-   deliberately, with GameOS remaining selectable until OSP is
-   mastered and the owner flips the default.
-4. **Account creation on first run, autologin after.** First boot
-   asks for a username and password and creates the account. From
-   then on the device autologins to the gaming session with no
-   login friction, per the goals above.
-5. **Vladislava implements, Vladislava asks Opus.** The implementing
-   agent is Vladislava. She triggers the Opus review of this
-   proposal herself, per the implementation brief, and asks Opus
-   for advice at key decisions. Opus advises, Vladislava decides
-   and does the work.
+1. **Fully self-sufficient.** The fork carries what the device needs: drivers, controller profile, sessions, setup and any kernel changes. No step relies on another distro's handheld support, and the install works offline once the packages are on the install media. FORK.md records where each component came from and how it is updated.
+   - *How:* one `omarchy-suiplay` package, plus pinned copies of anything not in the Arch or Omarchy repositories.
+2. **Disk allocation.** No games are installed on GameOS. It keeps enough space for itself, its updates and rollback, and Omarchy gets the rest. The exact split is set during pre-flight from measured usage plus headroom.
+   - *How:* separate partitions. The 54G Steam library and other games on GameOS are removed first, only once the owner confirms.
+3. **Boot menu timeout of 30 seconds.** GameOS stays selectable, and stays the default until the owner changes it.
+   - *How:* Limine, plus a "restart into the other system" action on each side, because the menu may not respond to the built-in controls.
+4. **Account creation on first run, automatic sign-in after.**
+   - *How:* Omarchy's own first-boot setup, filled in from a phone.
+5. **Vladislava implements and asks Opus for advice.** Opus advises, Vladislava decides and does the work.
 
-### First run: internet as soon as possible
+## Safety guarantee
 
-The device must get online fast on first boot, before anything
-else needs the network. First-run setup therefore starts with
-connectivity, controller-navigable, no keyboard required:
+The owner's biggest fear is a device that stops working. This section overrides schedule, elegance and curiosity. At any point, for any reason, the owner can switch the device on, choose GameOS and hand it to a player. A step that would break that does not happen.
 
-- **QR Wi-Fi provisioning.** The device shows a QR code on screen.
-  Scanning it with a phone joins the phone to a temporary setup
-  hotspot the device broadcasts, or opens a local setup page, where
-  the owner picks the home network and enters its password on the
-  phone keyboard. The device then joins that network, confirms
-  internet reachability on screen, and tears the hotspot down.
-  Entering a Wi-Fi password with a controller on an on-screen
-  keyboard is the fallback, never the primary path.
-- **GitHub sign-in for account creation.** Offer sign-in with
-  GitHub using the OAuth device flow: the device shows a QR code
-  and a short code, the owner approves on their phone, and the
-  local account is created from the GitHub identity, username
-  prefilled, SSH public keys imported from GitHub so game push and
-  remote access work immediately. A local username and password
-  account remains available for anyone who does not want GitHub
-  involved, and GitHub sign-in never becomes a requirement to use
-  the device offline afterwards.
-- Order on first boot: connect to internet, create account, then
-  updates and game onboarding. Each step skippable except account
-  creation, and setup can be resumed later from settings.
+1. **GameOS is not modified during the trial.** Omarchy runs from an external SSD until it is proven. Nothing on the internal drive is resized, patched or deleted before the owner decides, through the [pre-flight](#pre-flight-go-or-no-go).
+2. **GameOS stays the default** until Omarchy has had at least a week of real use and the owner changes it.
+3. **A failed start falls back by itself.** GameOS stays first in the firmware's boot order, and Omarchy is only ever armed for the next start (`efibootmgr --bootnext`). A healthy Omarchy session arms the following start. A start that hangs or crashes has used up its one turn, so the next power cycle opens GameOS. This needs no rescue and no keyboard. Whether this firmware honours it is tested in wave 8.
+4. **Recovery is rehearsed first.** A backup is made, checked and read back before the first write to the internal drive. Removing Omarchy and starting GameOS is tested, not assumed.
+5. **Every internal write is on a list and shown first.** The scripts refuse to run on the wrong device, on battery, without a checked backup, or with an unchecked pre-flight item.
+6. **No opening the device, no firmware flashing.** Wallet, account and calibration data are never read or moved.
+7. **If in doubt, stop,** with the device left starting GameOS.
 
-## Implementation brief
+## Design
 
-This section is for whoever implements this proposal, human or agent.
-Read this whole document first, then OSPIP002 for the game onboarding
-that sits on top. The job is to modify this fork so Omarchy is
-installable and usable on a SuiPlay0X1. Nothing in this section
-authorises wiping the internal drive of a real device: the target
-arrangement is dual boot beside GameOS until the fork is mastered,
-per the phases above, and the device owner approves each hardware
-step.
+### How changes reach the device
 
-### Starting state
+Omarchy is installed and updated from packages at `pkgs.omarchy.org`, so editing `bin/` or `install/` in this fork does nothing on a SuiPlay by itself. Device support therefore ships as a package:
 
-- Repo KovaForge/omarchy-suiplay, branch `quattro`, fork of
-  omacom/omarchy. The branch is behind upstream; sync with upstream
-  quattro first and keep merges clean, device changes in their own
-  commits.
-- Phase 1 recon is done and recorded above. DMI strings, panel mode,
-  InputPlumber profiles and the missing fan hwmon are facts, not
-  assumptions. Do not re-derive them, and do not contradict them
-  without new evidence from the device.
-- This is a public repo. No personal names, addresses, network
-  details, or credentials in code, docs, or commit messages.
+- `omarchy-suiplay` holds the detection command, screen setup and controller profile, and later the session files and setup page.
+- `ayaneo-ec-dkms` holds the fan driver until Omarchy's kernel includes it.
+- During the trial, both are built on the development machine and installed from the package files.
+- For other people, both come from a small signed package repository published through GitHub Releases, so `omarchy update` picks them up. That is only worth running once the packages work on the device.
 
-### Deliverables, in order
+Everything lives in [`suiplay/`](../../suiplay/), so no upstream file changes and merges stay easy. If an upstream file ever must change, the change goes upstream or is listed in [FORK.md](../../FORK.md) with the reason.
 
-1. **Hardware detection.** `bin/omarchy-hw-suiplay`, following the
-   `bin/omarchy-hw-asus-rog` pattern: exit 0 only when
-   `/sys/class/dmi/id/product_name` is `SuiPlay0X1`. AYANEO 2S
-   matching is a separate, later decision, do not fold it in silently.
-2. **Hardware quirk script.** `install/hardware/suiplay.sh`, gated by
-   the detection script, wired into `install/hardware/all.sh` beside
-   `asus-rog.sh`. It installs and configures InputPlumber with the
-   SuiPlay profile, gamescope, ayaneo-ec fan control (package or
-   DKMS until the base kernel carries it), and the Hyprland monitor
-   transform and scale for the 1200x1920 portrait panel. Every
-   package name verified against the Arch or CachyOS repos before it
-   goes in; no invented package names.
-3. **Install path.** A documented, scripted route from stock GameOS to this fork dual booting beside it,
-   installed in place over SSH with no USB media required: `docs/suiplay-install.md` plus an idempotent
-   `install/suiplay/bootstrap.sh` that applies the Omarchy layer,
-   the quirk script, autologin with no LUKS, and the session toggle.
-   Running it twice must be safe. If the Omarchy ISO route (Option B)
-   turns out cleaner during bring-up, document both and say which is
-   recommended and why.
-4. **Sessions.** Gamescope Steam session as boot default, Omarchy
-   Hyprland desktop one toggle away, toggle reachable by menu,
-   keybind, and controller combo if InputPlumber exposes one.
-5. **On-screen keyboard** working in the Omarchy menu and Wi-Fi
-   passphrase field, carrying the upstream focus fix if it has not
-   merged.
-6. **SSH deploy groundwork** for OSPIP002: `~/Games/` layout,
-   desktop entry and Steam shortcut registration helpers, version
-   stamp. The full oma-push tool is OSPIP002's deliverable; do not
-   duplicate it here.
-7. **FORK.md** at the repo root: what this fork changes versus
-   upstream, how to sync upstream, how to test, in the style of a
-   maintained fork, updated as each deliverable lands.
+### Base and kernel
 
-### First step: Opus review of this proposal
+Stock Omarchy from its normal ISO, with Omarchy's own kernel. No CachyOS base, and no separate kernel unless testing proves one is needed.
 
-Before writing any code, trigger a review of this document itself by
-Claude Opus, the strongest available Opus model at medium effort or
-above, advice only. The implementing agent runs the review, it does
-not wait for the owner to ask.
+| Need | Solution | Dropped when |
+| --- | --- | --- |
+| Fan driver | `ayaneo-ec` as merged for Linux 7.5, built with DKMS. Omarchy's kernels (7.3.11 stable, 7.4.0 edge) include the driver without the SuiPlay0X1 entry. The 7.5 file builds unchanged on both. | Omarchy ships kernel 7.5, or adds the entry to its own kernel |
+| Screen rotation at boot and in the console | `video=eDP-1:panel_orientation=right_side_up` on the kernel command line, set with `omarchy-boot-cmdline`. | The rotation entry is in mainline |
+| Screen rotation in Hyprland | A monitor rule with `transform = 3`. Hyprland does not read the panel orientation from the kernel. | Hyprland does |
+| Suspend | Measure first, see below | |
 
-How:
+**Suspend.** One owner measured a 26 second suspend delay on kernel 6.17.7 and none on CachyOS's 6.19.7 build. Which change fixed it is unknown. Stock GameOS (6.19.8) does not have the problem: nine of its ten most recent cycles took 1 to 3 seconds of awake time, and one took 10. Time ten cycles on Omarchy's kernel and compare. Only if Omarchy's kernel is slow, test `linux-cachyos-deckify`, find the patch that matters and carry that one patch.
 
-1. Give Opus this file in full, plus OSPIP002, and the recon findings
-   exactly as recorded. No summaries, the point is a second reader
-   with the same evidence.
-2. Ask for a critique, not a rewrite, covering: factual errors or
-   unsupported claims, missing hardware risks, wrong sequencing of
-   the phases and deliverables, simpler alternatives to any part of
-   the design, and anything that would make the install path fail on
-   real hardware.
-3. Record the review verbatim in
-   `docs/proposals/OSPIP001-review-opus.md`, dated, with the model
-   named.
-4. **Then update this document itself,**
-   `docs/proposals/OSPIP001-omarchy-suiplay.md`, in light of the
-   review. This is not optional and it is not a separate follow-up:
-   - fix every factual error and unsupported claim the review found
-   - fold accepted design changes into the relevant sections, so the
-     proposal reads as one coherent plan, not a plan plus patches
-   - move resolved open questions into the design, and add any new
-     risks or unknowns the review surfaced
-   - update the status line to `Reviewed` with the review date, and
-     add a short entry to the changelog at the end of this document
-     summarising what the review changed
-   - where the review is not followed, say so in the review file
-     with the reason, and leave this document unchanged on that point
-   Commit the review file and the updated proposal together, so the
-   history shows review and response as one step.
-5. Repeat the review after any major change to this proposal, and
-   once more before the internal drive install is proposed. Each
-   review appends to the same review file, newest first, and each
-   one ends with this document updated again the same way.
+On stock GameOS (6.19.8) only `s2idle` is available. The suspend log shows three things to watch on Omarchy:
 
-Implementation does not start until the first review is recorded and
-this document updated, or explicitly confirmed as standing unchanged
-in the review file.
+- The internal controller on USB port 1-4 sometimes fails its reset on resume (`-71` and `-22`), disconnects and re-enumerates a moment later. `xpad` then logs `unable to receive magic message: -32`, and InputPlumber re-adds the source device when it returns. GameOS has no sleep hook; it relies on the retry.
+- Every suspend logs `ioremap error for 0x43e300000-0x43e301000` twice on entry and once on resume. The origin is not named. Resumes from days asleep still bring back amdgpu, NVMe and Wi-Fi.
+- There are no Goodix-TS errors in the saved resume log, but the boot log shows Goodix-TS read and write errors (`-121`) once at start-up before the device appears. Touch after resume is still untested.
 
+### Disk encryption without a prompt
 
-### Pre-flight: go / no-go before the point of no return
+Every Omarchy install is encrypted, and the installer refuses to do otherwise. The disk unlocks itself instead:
 
-Treat every irreversible step like a starship launch. There is a
-point of no return, and past it there is no turning back, so nobody
-crosses it on hope. The points of no return in this project are:
-resizing or deleting the GameOS partition, replacing the bootloader
-or boot entries, and wiping the internal drive. Before any of them,
-the full checklist below runs, every item is evidenced, and a single
-no-go stops the launch. "Probably fine" is a no-go.
+- **First choice:** `omarchy security tpm`, which ties the disk to this device's TPM chip. A removed drive stays unreadable.
+- **Fallback, if the TPM is not usable:** Omarchy's Passwordless Login. It stores the key in the boot image, so it gives no protection if the device is taken.
 
-The checklist is recorded in `docs/proposals/OSPIP001-preflight.md`
-in this repo, dated, with the evidence for each item pasted or
-linked, not just ticked. The owner gives the final go. The
-implementing agent never self-authorises past a point of no return.
+Either way the device signs in by itself, so anyone holding it gets the open session. It should therefore hold little of value:
+
+- SSH and tailnet access are inbound only. The device gets no keys or permission to reach other machines.
+- No GitHub token is kept on it.
+- Administrator actions still ask for the account password.
+
+### Hardware support
+
+- `omarchy-hw-suiplay` succeeds only when `sys_vendor` is `Mysten Labs, Inc.` and `product_name` is `SuiPlay0X1`.
+- `omarchy-suiplay-setup` runs behind that check, applies the screen and boot settings, and is safe to run twice.
+- **Controller:** InputPlumber from Arch, with its own SuiPlay0X1 profile and one correction: the motion sensor is a `bmi323`, and the profile looks for a BMI0160 or bmi260. The buttons need no change. See [HARDWARE.md](../HARDWARE.md#controller-buttons-and-motion) for why Playtron's profile must not be copied across.
+- **Touchscreen:** expected to work, see [Touch](#touch).
+- **Screen:** 1200x1920 portrait panel, rotated, with a readable scale for 7 inches in Hyprland. Gamescope gets its own rotation setting.
+- **Fan:** the device's own automatic control stays in charge. The DKMS package adds fan speed readings, so the fan can be seen to respond under load. It also allows manual speeds, which the first version does not use. It does not support charge limits on this model, and the battery exposes no charge threshold on GameOS either.
+- **Audio:** test before changing anything. The codec is Realtek ALC269VC with subsystem ID `1f66:0103`. Stock GameOS 6.19.8 applies a blank PCI fixup and falls back to the generic ALC269VC autoconfig (speaker on 0x14 and 0x1a, headphone on 0x15, internal mic on 0x12, external mic on 0x18); it carries no SuiPlay-specific UCM or quirk. PipeWire sees the analog sink and source and the headphone jack is a separate input device. CachyOS carries a speaker and headphone fix for AYANEO models that does not name the SuiPlay, so test the speaker, headphones and microphone before adding any quirk.
+
+### Driver inventory
+
+Moved to [HARDWARE.md](../HARDWARE.md#driver-inventory), the one place for hardware facts. No driver or firmware is missing for basic use.
+
+### Touch
+
+**Omarchy should support this touchscreen.** That comes from the recon and from source, and it has not been tried on the device under Omarchy.
+
+| Layer | Finding |
+| --- | --- |
+| Panel | Goodix `GDIX1002` on I2C, bound to the `Goodix-TS` driver on stock GameOS as `/dev/input/event5` (input name `Goodix Capacitive TouchScreen`). |
+| Coordinates | The raw device reports 800x1280 in portrait, the same 5:8 aspect as the 1200x1920 panel, and 5 touch slots (5 fingers at once). |
+| Kernel | The `goodix_ts` driver lists `GDIX1002` as an alias. Omarchy's kernel includes `goodix_ts` with that alias, so nothing has to be added. |
+| InputPlumber | Arch's profile leaves the touchscreen alone, so Hyprland and gamescope get the raw device and each turns touch to match the screen. |
+| Hyprland and the Omarchy shell | Both accept touch. `udev` marks the raw device `ID_INPUT_TOUCHSCREEN=1` and `INPUT_PROP_DIRECT`. `omarchy-hw-touchscreen` finds the device, and `omarchy device touchscreen` turns it on or off. |
+
+GameOS does this differently: its profile has InputPlumber take over the touchscreen and turn it. Doing that under Hyprland as well would turn touch twice, so the add-on package leaves touch out of InputPlumber.
+
+Two things need work:
+
+1. **Omarchy's swipes are for touchpads.** On a touchscreen, tapping, dragging and scrolling are the starting point. A way to open the menu and switch workspaces by touch has to be added.
+2. **Typing by touch depends on the on-screen keyboard fixes** described below.
+
+**Test on the device:** tap all four corners and the centre in both sessions, drag a window, scroll a page, use two fingers at once, then repeat after a restart and after ten suspend cycles.
+
+### Sessions
+
+- **Gaming session**, the default: gamescope running Steam's controller interface.
+- **Desktop session:** Omarchy's Hyprland desktop, unchanged.
+
+Omarchy signs in through greetd, and `omarchy-system-login` writes its whole configuration. The session choice must therefore live in one small launcher that greetd starts, not in greetd's own file, or an update will overwrite it.
+
+The switch is offered in the Omarchy menu, as a keybinding, and in the gaming session as a library entry. A controller combination follows if InputPlumber can provide one without clashing with games.
+
+Steam needs a one-time sign-in and an internet connection before the gaming session is useful. If the gaming session fails to start twice in a row, the device opens the desktop instead of looping.
+
+### On-screen keyboard
+
+Steam has its own keyboard. The desktop does not, and Omarchy currently closes its menu when an on-screen keyboard is tapped (issue #9029). Panels such as the Wi-Fi password box have the same problem (#9756).
+
+The upstream fixes are #13193 for the menu, which replaced #9135, and #9757 for panels. Both were open on 31 December 2026. Use a keyboard from the Arch repositories (`squeekboard` is the first to test), and carry the two fixes only until they merge. The lock screen needs its own test.
+
+### First run
+
+Omarchy already creates the owner's account on first boot when it is installed with `defer-provisioning`. Its form needs a keyboard, so the phone supplies the answers:
+
+1. The device scans for Wi-Fi networks, then starts a 2.4GHz hotspot with a random password and shows it as a QR code. The Intel driver cannot run a hotspot on 5GHz.
+2. The phone joins and opens a setup page: Wi-Fi network and password, then username and password.
+3. The device joins the network, shows whether it is online, creates the account through Omarchy's own setup and turns the hotspot off for good.
+
+An on-screen keyboard is the fallback. Setup must also work with no internet.
+
+This page sets passwords with administrator rights, so it accepts one session, runs only until the account exists, never logs passwords, and gets a security review before anyone else uses it.
+
+**GitHub sign-in** is optional and comes last. Omarchy's `omarchy security ssh sync` already imports a GitHub account's SSH keys and pins them to the account ID, so sign-in only has to confirm the account and prefill the username. It uses the device flow, asks for no repository access and discards the token afterwards. The owner has to register the OAuth app.
+
+For the owner's own device, the installer's `cidata` drive can supply the account, SSH keys and tailnet key, so the build does not wait for any of this.
+
+### Install
+
+The first install is on an external SSD, and the internal one comes later. Both use the stock Omarchy ISO on a USB stick.
+
+- **External trial.** Install to a USB-C SSD. GameOS and the internal drive are not changed. A USB hub and a keyboard are needed for this phase.
+- **Internal, beside GameOS.** Shrink the GameOS partition, then use the installer's free-space option. It creates its own EFI and root partitions and leaves the others alone.
+
+Settings that matter for the internal install:
+
+- Set `omarchy_install.boot.loader` to `limine`. systemd-boot would be unable to list GameOS, so `omarchy-boot-switch` must not be run on this device. The Windows Boot Manager entry is a firmware stub that points at no disk, so check that the installer does not take it for a real Windows.
+- Start the new system with a one-time boot selection, as in the [safety guarantee](#safety-guarantee). If it fails, the next power cycle returns to GameOS.
+- Check whether GameOS updates or a factory reset change the boot order.
+
+The USB stick stays with the device as the recovery tool. A device that does not boot cannot be repaired over SSH.
+
+### Updates
+
+`omarchy update` takes a snapshot first, and a bad update is undone from the Limine menu. The fork merges upstream when Omarchy publishes a release tag, not on every commit.
+
+### Reverse engineering
+
+Not planned. The fan, controller and session questions are answered by public source. If a specific hardware fault remains, [REA](https://github.com/morluto/rea) may be used on that fault alone. The Sui wallet, zkLogin and attestation code are never touched, and no Playtron binaries are published here.
+
+## Working in waves
+
+The work is split into waves, and stopping after any wave must be safe. The quota can run out in the middle of a job, and work may then stop for several days. A larger Claude plan has been in place since the afternoon of 31 December 2026, so several waves may run in one sitting. The rules below stay the same, because a plan can change back and any agent may have to take over.
+
+### Rules for every wave
+
+1. **Finish a wave before starting the next.** Each wave has one result and is small enough for a single session. If it turns out bigger, split it before starting.
+2. **Start by reading two things only:** this section and `docs/proposals/OSPIP001-progress.md`. A wave must not need the whole proposal or an old chat to make sense.
+3. **Save early.** Commit and push after each working step, not at the end. Unfinished work goes on a branch named `wave-<n>`, and `quattro` always holds something that works.
+4. **Stop while there is still quota.** Keep enough to write the handover. When a usage warning appears, or about a fifth of the session is left, stop building and write it.
+5. **Never leave the device half changed.** A device step starts only if there is enough quota to finish it and undo it. Otherwise it waits for the next wave.
+6. **Spend quota on decisions, not on waiting.** Builds, downloads, backups and long tests run as scripts that write a log, with no agent watching. The next session reads the log.
+7. **One review for each wave that changes code,** covering only that wave's changes.
+8. **Any agent or model may continue.** The progress file must be enough for someone who has never seen the project.
+
+### Progress file
+
+`docs/proposals/OSPIP001-progress.md` is updated at the end of every sitting, with the newest entry first:
+
+- **Last finished wave**, with its commit
+- **Current wave**, its branch, and what works so far
+- **Next step**, as one exact action
+- **State of the device:** what is installed or changed, and how to undo it
+- **Waiting on the owner**, if anything
+- **Learned:** facts that change the plan, moved into this document at the end of the wave
+
+### The waves
+
+| Wave | Result | Needs the device | Safe to stop because |
+| --- | --- | --- | --- |
+| 1 | Progress file, FORK.md and a read-only check script | No | Only documents and a read-only script |
+| 2 | Recon answers recorded, including suspend on stock GameOS | Yes, read-only | Nothing on the device changes |
+| 3 | `omarchy-suiplay` package with detection, screen rotation and the controller profile | No | Does nothing on other machines |
+| 4 | `ayaneo-ec-dkms` builds against Omarchy's kernels | No | A separate package |
+| 5 | Signed package repository. **Moved to just before wave 15**, because the trial installs the packages from files | No | Nothing uses it yet |
+| 6 | Omarchy running from the external SSD, with an install log | Yes, external SSD only | Unplug the SSD and GameOS starts as before |
+| 7 | Both packages on the trial system: screen, touch, controller, sound and wireless checked | Yes, external SSD only | Same |
+| 8 | Fan, suspend, start-up with no prompt, and the automatic fall back to GameOS checked | Yes, external SSD and boot entries | Same |
+| 9 | Gaming session, switching and the desktop fallback | Yes, external SSD only | The desktop still works |
+| 10 | On-screen keyboard and touch navigation in the desktop | Yes, external SSD only | The gaming session still works |
+| 11 | `oma-push` and the first game, from OSPIP002 | Yes, external SSD only | Games are separate from the system |
+| 12 | Pre-flight: backup made and tested, and the runbook for wave 13 written | Yes, backup only | Nothing has been changed yet |
+| 13 | Internal install beside GameOS | **Yes, the internal drive** | See below |
+| 14 | Phone setup page, then its security review | Yes | Optional for the owner's own device |
+| 15 | Install guide and upstream fixes | No | Only documents and pull requests |
+
+The state of each wave is in the [progress file](OSPIP001-progress.md).
+
+**Wave 13 is the exception.** Stopping halfway through a disk change is not safe, so it has stricter rules:
+
+- It starts only at the beginning of a fresh quota period, with the pre-flight passed and the owner present.
+- Every step is a tested script with a written runbook. The owner can finish it or undo it without an agent.
+- It does nothing else. Improvements wait for a later wave.
+
+## Phases
+
+Phases say what must be true before moving on. Waves say how the work is cut up.
+
+| Phase | Work | Finished when |
+| --- | --- | --- |
+| 1. Recon (waves 1 to 2) | First pass done. Remaining checks are listed below. | Every remaining check has an answer |
+| 2. Package (waves 3 and 4) | `omarchy-suiplay`, `ayaneo-ec-dkms`, FORK.md | Both install cleanly on a stock Omarchy system and do nothing on other hardware |
+| 3. External trial (waves 6 to 8) | Omarchy on a USB-C SSD | Controller, screen, touch, sound, Wi-Fi, Bluetooth, fan and suspend checked on the device |
+| 4. Play (waves 9 to 11) | Gaming session, switching, on-screen keyboard, first game through OSPIP002 | A pushed game is played from start to finish with the controller |
+| 5. Internal install (waves 12 to 13) | Pre-flight, shrink GameOS, install beside it | Both systems start, and the owner has given the go |
+| 6. First run for others (wave 14) | Phone setup, then optional GitHub sign-in | Someone new sets it up without a keyboard, and the security review passes |
+| 7. Publish (waves 5 and 15) | Package repository, install guide, screenshots, upstream fixes | A second device or owner has followed the guide |
+
+Phase 2 can start without the device. The external trial comes before any session work, because a problem with suspend or the screen could change the plan.
+
+Removing GameOS completely is not a phase. It can be proposed after at least a week of trouble-free use. Keeping both permanently is a valid end state.
+
+## Recon
+
+The findings are in [HARDWARE.md](../HARDWARE.md). They were read off stock GameOS over SSH, and nothing was modified. `suiplay/probe` repeats the checks and can be compared before and after a change.
+
+### Remaining checks
+
+All of these are read-only or reversible, and can be done on stock GameOS:
+
+Answered:
+
+- [x] TPM 2.0 is present and readable. Enrolment with `omarchy security tpm` is tested on the trial disk.
+- [x] Suspend on GameOS: 1 to 3 seconds of awake time in nine of the last ten cycles, 10 seconds in one.
+- [x] The Windows boot entry is a firmware stub, not an installed system.
+- [x] GameOS without games uses about 23GB for the current and previous versions. Steam takes 54GB and other games 13GB.
+- [x] The Wi-Fi card can run a hotspot, also while connected, as long as both use the same channel.
+- [x] Touch: Goodix `GDIX1002`, `Goodix-TS` driver, 5 touch slots.
+
+These need someone holding the device:
+
+- [ ] Do the built-in controls work in the firmware menu and in a boot menu?
+- [ ] Does the device start from a USB stick, and how is that chosen without a keyboard?
+- [ ] Does a microSD card appear when inserted?
+- [ ] Does touch still work after suspend?
+- [ ] Does the fan speed up audibly under load without the driver?
+
+## Pre-flight: go or no-go
+
+This checklist runs before anything that cannot be undone easily: shrinking or deleting a GameOS partition, or wiping the drive. Adding a boot entry can be undone, but the existing entries are saved first.
+
+Record it in `docs/proposals/OSPIP001-preflight.md` with the date and evidence for each item. One failed or unchecked item stops the work. "Probably fine" is a no. The owner gives the final go, and the implementing agent never goes past this point alone.
 
 **Backup and recovery**
-- [ ] Full disk image of the internal drive taken and stored off
-      device, checksum verified after transfer
-- [ ] Restore path rehearsed or at minimum the image mounted and
-      files read back from it, so the backup is proven, not assumed
-- [ ] GameOS image reference and version recorded, factory reset
-      behaviour known, wallet and account recovery confirmed by the
-      owner personally
-- [ ] A second machine available with SSH access and the tools to
-      recover a device that will not boot
 
-**Power and state**
-- [ ] Device on mains power, battery above 80 percent
-- [ ] Sleep and screen timeout disabled for the duration
-- [ ] Disk health checked, free space confirmed for the target
-      layout with headroom, filesystem check clean
+- [ ] Backup of the whole internal drive, taken while running from the USB stick and not from GameOS, stored on another machine, checksum verified
+- [ ] Backup proven: opened, and files read back from it
+- [ ] Device started from the recovery USB stick, with working network and SSH
+- [ ] Partition table, EFI partition and boot entries saved separately
+- [ ] GameOS version recorded, and wallet and account recovery confirmed by the owner personally
+- [ ] Owner has confirmed which GameOS games and files can be deleted
 
-**Drivers and firmware, verified in the target system, not assumed**
-- [ ] GPU: amdgpu Phoenix1, display modes, panel transform, refresh
-- [ ] Wi-Fi: iwlwifi AX210 plus firmware package present
-- [ ] Bluetooth: AX210, pairing and controller reconnect
-- [ ] Audio: AMD ACP and HD Audio, speakers, headphone jack, mic
-- [ ] Touchscreen: Goodix, correct orientation and mapping
-- [ ] Controller: InputPlumber profile for this device, all buttons,
-      sticks, triggers, gyro IMU
-- [ ] Fan and thermals: ayaneo-ec or equivalent loaded, fan curve
-      responding, temperatures sane under load
-- [ ] Power: battery reporting, charging, suspend and resume,
-      TDP control if claimed
-- [ ] USB4 / Thunderbolt, USB-C display out if claimed, NVMe
-- [ ] Every package named in the install scripts verified to exist
-      in the target repos at the version that will be installed
+**Power and disk**
 
-**Boot safety**
-- [ ] New system already booted successfully from removable media
-      or a dual-boot partition on this exact device
-- [ ] Fallback boot entry to GameOS present and tested, firmware
-      boot menu reachable, timeout long enough to use
-- [ ] Bootloader config backed up, EFI variables dumped
-- [ ] SSH keys installed and login proven on the new system before
-      it becomes the only system, network coming up unattended
+- [ ] On mains power, battery above 80 percent, sleep disabled
+- [ ] Disk health good and btrfs scrub clean
+- [ ] New GameOS size covers measured use, one full update, rollback and headroom
 
-**Usability, end to end on the device**
-- [ ] Gaming session, desktop session, and the toggle between them
-- [ ] On-screen keyboard, Wi-Fi join, brightness, volume, sleep
-      and wake from the power button
-- [ ] At least one game installed, launched, and played with the
-      built-in controller, plus one pushed game per OSPIP002
-- [ ] No step in normal use requires a keyboard, mouse, or another
-      computer
+**Proven in the external trial, on this device**
 
-Only when every box is evidenced does the owner say go. If any item
-cannot be checked, that is itself a no-go until it can. After the
-point of no return, the first boot is verified against the same
-usability list before the launch is called successful.
+- [ ] Screen the right way up in the boot menu, console, desktop and games
+- [ ] Touch lands where the finger is
+- [ ] Every button, stick and trigger, plus motion
+- [ ] Fan responds under load, with sane temperatures after 30 minutes of play
+- [ ] Ten suspend and resume cycles, with Wi-Fi, sound, controller and touch working after each
+- [ ] MicroSD card read and write
+- [ ] USB4 port charging and external display, if a dock is available
+- [ ] Speakers, headphones, microphone, Bluetooth pairing and reconnect
+- [ ] Battery reporting and charging
+- [ ] Disk unlocks and the account signs in with no input, across ten restarts and one update
+- [ ] Wi-Fi comes up unattended, and SSH works with keys only
+- [ ] Both sessions, switching between them, and the desktop fallback
+- [ ] On-screen keyboard in the menu, the Wi-Fi password box and the lock screen
+- [ ] One Steam game and one pushed game played with the built-in controller
+- [ ] A bad update rolled back from the Limine menu
 
-### Rules of engagement
+After the internal install, repeat the external trial list and start GameOS twice before calling it successful.
 
-- Verify on hardware before claiming anything works. A script that
-  has only run in a VM or a container is untested, and the docs must
-  say so until it has run on a SuiPlay0X1.
-- Keep the fork diff small and device-specific. Generic fixes go
-  upstream as pull requests; note them in FORK.md.
-- Commit and push finished work without waiting to be asked, in
-  small commits with clear messages. Never force-push shared
-  branches without the owner's explicit say-so.
-- REA targets and limits are in the reverse engineering section.
-  Wallet, zkLogin and attestation code are never touched.
-- When a decision in the open questions blocks progress, pick the
-  recommended option in this document, note the choice in FORK.md,
-  and keep moving. Ask the owner only when the choice is
-  irreversible or touches the device's internal drive.
+## Definition of done
 
-### Definition of done
+Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session with no prompt. The screen, controller, sound, Wi-Fi, suspend and fan all work, and the desktop is one action away with a usable on-screen keyboard. A game pushed through OSPIP002 is in the library and plays, and GameOS still starts.
 
-A fresh dual boot install following `docs/suiplay-install.md`
-boots into the gaming session with working controller, panel
-the right way up, Wi-Fi, audio, suspend and resume, and fan control;
-the desktop toggle reaches Omarchy Hyprland with a working
-on-screen keyboard; a game pushed per OSPIP002 appears in the grid
-and plays, with GameOS still bootable beside it. Then, and only
-then, a clean internal install may be proposed to the owner,
-through the full pre-flight, with a GameOS image backup taken
-first. Staying on dual boot permanently is a valid end state.
+## Implementation rules
+
+- Follow the [wave rules](#working-in-waves). One wave at a time, always left in a safe state.
+- Check on hardware before claiming that anything works. Say so when something has only run elsewhere.
+- Every package name must exist in the repository it is installed from.
+- Install scripts must be safe to run twice.
+- Pull before editing. An older copy of this plan was once saved over the reviewed one.
+- Keep device changes in their own commits. Never force-push without the owner's approval.
+- This is a public repo. No personal names, addresses, network details, credentials or private project names in code, docs or commits.
+- Ask the owner before anything irreversible or anything that touches the internal drive. For other open choices, take the recommendation here, note it in FORK.md and carry on.
+- Repeat the Opus review after a major change to this plan. The one before the internal install must be done by a reviewer who did not implement it. Reviews go in `OSPIP001-review-opus.md`, newest first.
+
+## Risks
+
+- **Work may stop for days when the quota runs out.** The wave rules and the progress file keep that safe, but dates cannot be promised.
+- **Suspend may be slow** on Omarchy's kernel. If one patch cannot fix it, the fork would have to maintain a kernel, which is a decision for the owner.
+- **The boot menu may ignore the built-in controls.** The restart actions cover normal use. Recovery would then need a USB keyboard.
+- **GameOS updates may reset the boot order.** Omarchy would still be there, but would need a boot entry again.
+- **The package repository is ours to keep running.** If it stops, the device still updates from Omarchy but gets no device fixes.
+- **Kernel updates can break the DKMS fan driver.** The device's automatic fan control must be shown to work without it.
+- **Hyprland scaling on small, dense screens** still has open upstream bugs.
+
+## Open questions
+
+- Which controller combination, if any, can switch sessions without clashing with games?
+- Is the AYANEO 2S a second target here, or a separate fork?
+
+## Prior art
+
+- **Omamobile** (phones, formerly omarchy-mobile): the most useful model. It keeps the stock system as the way back, keeps device work apart from shared work, uses a signed package repository, publishes an honest hardware table, and measures battery life before claiming it. This project does the same.
+- **omarchy-hotspot:** a Wi-Fi hotspot with a QR code to join, as an Omarchy shell plugin. Read it before writing the phone setup page.
+- **deckarchy** (Steam Deck) and **moarchy** (phones): Omarchy on other devices.
+- **Bazzite:** supports the SuiPlay0X1. Its issue 4976 is the source of the suspend report.
+- **gameos-unlock:** a KDE desktop inside GameOS, and the best reference for the device's quirks.
 
 ## References
 
-- Playtron GameOS and local games plugin: github.com/playtron-os/gameos,
-  github.com/kora-desktop/plugin-local
+- Fan driver support for the SuiPlay0X1: Linux commit `0dcba25bf9`, merged for 7.5
+- GameOS source, device list and controller profile: github.com/playtron-os/gameos
+- GameOS session scripts: github.com/playtron-os/gamescope-session-playtron
+- gameos-unlock: github.com/LukeShortCloud/gameos-unlock
 - Turning the SuiPlay0x1 into a Linux desktop: prajeet.com
-- Bazzite SuiPlay suspend issue #4976 and the CachyOS kernel fix
-- deckarchy, moarchy, omarchy-mobile, omarchy-cachyos
-- Omarchy handheld hardware notes: omarchylinux.org
-- REA, reverse engineering for coding agents: github.com/morluto/rea
+- Suspend report: github.com/ublue-os/bazzite/issues/4976
+- Omarchy installer and unattended installs: github.com/omacom/omarchy-iso, `docs/autoinstall.md`
 
 ## Changelog
 
-- 31 December 2026: initial draft, REA section, phase 1 recon
-  findings, KovaForge games onboarding summary, implementation
-  brief, Opus review requirement, pre-flight checklist, dual boot
-  decision, settled decisions: self-sufficient fork, disk
-  allocation, 30 second boot timeout, first-run account with
-  autologin, QR Wi-Fi provisioning, GitHub sign-in.
+- 31 December 2026, second review: reviewed plan restored after an older draft had been saved over it, with the safety guarantee and prior art from that draft kept. Controller plan corrected: Arch's own profile already handles the buttons, and Playtron's would have broken them. Touch no longer goes through InputPlumber, which removes the double rotation. Fan driver confirmed to build unchanged on both Omarchy kernels. Automatic fall back to GameOS added. Package repository moved to the end. Hardware facts moved to HARDWARE.md.
+- 31 December 2026, later: work split into 15 waves that can pause for days without risk. Touch checked against source and on the device over SSH: Goodix `GDIX1002` on `Goodix-TS`, 5 fingers, InputPlumber `orientation: "right"`, with a fix planned for double rotation.
+- 31 December 2026, driver inventory: every bound driver compared with Omarchy's 7.3.6 kernel. No driver or firmware missing for basic use; gaps remain the DKMS fan driver, the panel rotation quirk, and hardware tests for audio, resume, microSD, USB4 and TPM enrolment. Controller corrected to USB Xbox 360 pad on `xpad`.
+- 31 December 2026, reviewed: device support becomes one add-on package on stock Omarchy instead of a CachyOS base. External SSD trial first, then separate partitions instead of a shared one. Encryption stays on with automatic unlock. Fan, rotation, controller profile and suspend plans corrected from source. USB stick required for backup and recovery. First-run setup builds on Omarchy's own. Reverse engineering dropped as a phase. Private game names removed.
+- 31 December 2026: initial draft, recon findings, implementation brief, pre-flight checklist and settled decisions.

@@ -255,11 +255,11 @@ The owner's biggest fear is a device that no longer works. OSP is
 built so that cannot happen, and no agent may trade that away for
 speed.
 
-- GameOS is never modified. OSP installs beside it in its own btrfs
-  subvolume with its own EFI boot entry. GameOS partitions,
-  deployments, and boot entry are not resized, patched, or deleted
-  until OSP is mastered and the owner separately decides, through
-  the pre-flight in OSPIP001.
+- GameOS is never modified during the trial. OSP runs from an external
+  SSD until it is mastered. Only then, through the pre-flight in
+  OSPIP001 and with the owner's explicit go, does it move to its own
+  partitions beside GameOS. Until that go, GameOS partitions,
+  deployments, and boot entry are not resized, patched, or deleted.
 - GameOS stays the default boot until the owner flips it personally
   after a week of real use. Automatic fallback returns the default
   to GameOS if OSP fails to reach a healthy session.
@@ -272,14 +272,14 @@ speed.
   the device, checksum verified, restore rehearsed by mounting and
   reading it back. Deleting OSP and booting GameOS is tested, not
   assumed.
-- The installer is allowlisted to its own subvolume, boot entry,
+- The installer is allowlisted to its own partitions, boot entry,
   and files, dry-run first, and refuses to run on a DMI mismatch,
   on battery power, without a verified backup, or without
   pre-flight evidence.
 - No opening the device. No firmware flashing. Wallet, zkLogin,
   PACT attestation, and calibration data are never touched.
 - Probing is read-only by default. Anything that writes to the
-  device beyond OSP's own subvolume and boot entry needs the
+  device beyond OSP's own disk and boot entry needs the
   owner's go first, stated plainly with what will change.
 - Announce screen-visible effects before causing them (reboot,
   display rotation, session switch) so the owner is never surprised
@@ -290,15 +290,19 @@ speed.
 ## Working rules
 
 - Small fork diff. Track upstream Omarchy; device-specific work
-  lives in clearly named files (`bin/omarchy-hw-suiplay`,
-  `install/hardware/suiplay.sh`, `docs/HARDWARE.md`, FORK.md).
+  lives in `suiplay/`, `docs/HARDWARE.md` and FORK.md. It reaches the
+  device as packages: editing `bin/` or `install/` changes nothing
+  there.
+- Start from `docs/proposals/OSPIP001-progress.md`, and update it at
+  the end of every sitting.
 - Fully self-sufficient: OSP packages or pins everything it needs
-  (kernel config and patches, InputPlumber profile, fan control,
-  TDP presets, sessions, first-run). Provenance goes in FORK.md.
+  (InputPlumber profile, fan driver, sessions, first-run).
+  Provenance goes in FORK.md.
   Send useful pieces upstream and drop carried patches when merged.
 - Commit and push finished work without asking. Never force-push a
-  shared branch without the owner's say-so. Pull and rebase before
-  pushing; other agents work in this repo too.
+  shared branch without the owner's say-so. Pull before editing, not
+  only before pushing; other agents work in this repo too, and an old
+  copy of a document must never be saved over a newer one.
 - Reverse engineering (REA or similar) is for black boxes only:
   fan/TDP interfaces, controller quirks, undocumented behaviour.
   Never the wallet, keys, or attestation.

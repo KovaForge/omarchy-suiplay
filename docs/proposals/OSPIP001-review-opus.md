@@ -2,6 +2,27 @@
 
 Newest review first. Each review is advice; the response column says what was done with it.
 
+## Review 2, 31 December 2026, before the first code
+
+- Model: Claude Opus 5.6.
+- Reviewed: OSPIP001, OSPIP002, HARDWARE.md, README and the agent rules at `2504bd913`.
+- Independence: the reviewer is again the implementing agent. The review before the internal drive install must still come from someone else.
+- Method: read-only checks on the device, a test build against Omarchy's kernel packages, and source checks of InputPlumber 0.85.0, Hyprland 0.57.2 and mainline Linux.
+
+**Verdict: start.** The plan holds. Two of review 1's own findings were wrong, and following them would have broken the buttons and touch.
+
+| # | Finding | Evidence | Response |
+| --- | --- | --- | --- |
+| 26 | **The reviewed plan had been overwritten.** `1f2d74ff9` saved an older draft with 73 new lines over it. The waves, the driver inventory and all of review 1's corrections were lost, and the private game names came back. | `git diff 46c1579 1f2d74ff9` shows additions only | Reviewed version restored. The safety guarantee and the prior art lessons from the newer text are kept. "Pull before editing" is now in the agent rules. |
+| 27 | **Finding 10 was half wrong, and its fix would have broken all four side buttons.** GameOS renames F21 to F24 as F15 to F18 with its own `59-sui.hwdb`. Playtron's profile only works together with that file. Arch's profile expects F21 to F24, which is what this BIOS sends. Only its motion sensor name is wrong. | `59-sui.hwdb` and `playtron_ayaneo_type7.yaml` on the device, `50-suiplay_0x1.yaml` and `ayaneo_type7.yaml` in InputPlumber 0.85.0 | Arch's profile is used, with the motion sensor corrected. |
+| 28 | **The predicted double rotation of touch came from that same profile.** Arch's profile leaves the touchscreen alone. | Same files | Touch stays outside InputPlumber. No workaround is needed. |
+| 29 | **Hyprland does not follow the kernel's panel orientation,** so the kernel option alone leaves the desktop sideways. | aquamarine and Hyprland source | A Hyprland rule is packaged as well. |
+| 30 | **The fan driver needs no patch.** The file merged for 7.5 compiles unchanged on Omarchy's 7.3.11 and 7.4.0 kernels. Earlier versions of the file do not, because Omarchy already carries a renamed kernel function. | Test build, no warnings | Source pinned to the merge commit. HARDWARE.md's plan to write a patch is dropped. |
+| 31 | **HARDWARE.md contradicted the device.** It named a Nintendo controller, and the pad is an Xbox 360 pad on `xpad`. It also rated the fan as needing our own patch. | `lsusb`, `/proc/bus/input/devices`, mainline source | HARDWARE.md rewritten as the only hardware reference. |
+| 32 | **The rules disagreed on where Omarchy goes.** The agent rules and README said a btrfs subvolume inside the GameOS partition. The plan said separate partitions, and settled decision 2 splits the drive. | AGENTS.md, README, finding 5 | External SSD until mastered, then separate partitions after the pre-flight. The owner confirms this before wave 13. |
+| 33 | **The automatic fall back had no design.** | Safety guarantee, point 3 | GameOS stays first in the boot order, and a healthy Omarchy session arms the next start. No extra boot software. To be tested in wave 8. |
+| 34 | **A signed package repository is not needed for a trial on one device.** | Waves 5 and 6 | Moved to the end. |
+
 ## Review 1, 31 December 2026
 
 - Model: Claude Opus 5.6.
@@ -29,7 +50,7 @@ Newest review first. Each review is advice; the response column says what was do
 | 7 | **Fan support is right but incomplete.** SuiPlay0X1 support in `ayaneo-ec` was committed on 10 November 2026 and merged for Linux 7.5. It covers the fan only, not charge limits. Omarchy's 7.4 kernel builds the driver, but without the SuiPlay entry, and so does the CachyOS handheld kernel. This also explains why recon found no fan device. | mainline `0dcba25bf9`, `linux-omarchy` 7.4.0 `config.x86_64`, CachyOS 7.4 `0001-handheld.patch` | Accepted. The driver from 7.5 is carried as a DKMS module and dropped when Omarchy's kernel reaches 7.5. |
 | 8 | **No custom kernel is needed for the sideways screen.** Mainline has no rotation entry for the SuiPlay0X1, so boot screens would be sideways as well as the desktop. The CachyOS patch has one, but a kernel command line option does the same job. | `drm_panel_orientation_quirks.c`, `Documentation/fb/modedb.rst` | Accepted. `panel_orientation=right_side_up` on the kernel command line. |
 | 9 | **The suspend question is not settled.** The report says kernel 6.17.7 was slow and one CachyOS build of 6.19.7 was not. It does not say which patch or version fixed it. The people who later reported no problem did not name their device. Omarchy now ships 7.4. | ublue-os/bazzite issue 4976 | Accepted. Measure stock GameOS and Omarchy's kernel first. Try the CachyOS kernel only if Omarchy's is slow. |
-| 10 | **The packaged controller profile does not match this device.** Arch's InputPlumber looks for a BMI0160 or bmi260 motion sensor and keys F21 to F24. This device has a bmi323 and F15 to F18, so gyro and the extra buttons would not work. Playtron's MIT-licensed v2 profile matches the recon. | InputPlumber `50-suiplay_0x1.yaml`, `playtron-os/gameos` `24-playtron-suiplay0x1_v2.yaml` | Accepted. Ship the v2 profile with its licence notice, and offer it to InputPlumber. |
+| 10 | **The packaged controller profile does not match this device.** Arch's InputPlumber looks for a BMI0160 or bmi260 motion sensor and keys F21 to F24. This device has a bmi323 and F15 to F18, so gyro and the extra buttons would not work. Playtron's MIT-licensed v2 profile matches the recon. | InputPlumber `50-suiplay_0x1.yaml`, `playtron-os/gameos` `24-playtron-suiplay0x1_v2.yaml` | Accepted, then corrected by finding 27: the button half of this finding was wrong. |
 | 11 | **"No usable microSD slot" is not supported.** No card was inserted when recon looked, and Playtron lists microSD as working. | `gameos/DEVICES.md`, recon | Accepted. Changed to unknown until tested with a card in. |
 | 12 | **The boot menu may not be usable without a keyboard.** Nothing shows that the built-in controls work before Linux starts. | No evidence either way | Accepted. The 30 second menu stays, and each system also gets a "restart into the other one" action that needs no menu. |
 | 13 | **systemd-boot cannot offer GameOS in its menu** from a separate EFI partition, so the loader choice matters. | `docs/boot.md`, "Partitions" | Accepted. Limine stays, and the switch to systemd-boot is off limits on this device. |

@@ -1,0 +1,38 @@
+# What this fork changes
+
+Omarchy-SuiPlay is stock [Omarchy](https://github.com/omacom/omarchy) plus support for one handheld, the SuiPlay0X1. No upstream code is changed. Only `README.md` and `AGENTS.md` have added sections.
+
+| Path | What it is |
+| --- | --- |
+| `suiplay/` | Packages and tools for the device ([guide](suiplay/README.md)) |
+| `docs/HARDWARE.md` | What the device contains and how each part is supported |
+| `docs/proposals/OSPIP*` | The plans, reviews and progress |
+
+A device gets Omarchy itself from Omarchy's own packages, so a change to `bin/`, `install/` or `shell/` in this fork does **not** reach it. Device support goes in `suiplay/`.
+
+## Carried pieces
+
+| Piece | Comes from | Changed here | Dropped when |
+| --- | --- | --- | --- |
+| Fan driver `ayaneo-ec` | Linux, merge commit `47c288728a64` for 7.5 (GPL-2.0-or-later) | Nothing | Omarchy's kernel is 7.5, or carries the SuiPlay0X1 entry |
+| Controller profile | InputPlumber 0.85.0, `50-suiplay_0x1.yaml` (GPL-3.0) | Motion sensor name and mounting directions | InputPlumber has the correction |
+
+## Could go upstream
+
+Nothing has been sent yet. Each is tested on the device first.
+
+- **InputPlumber:** the motion sensor correction.
+- **Linux:** a screen rotation entry for the SuiPlay0X1. That would replace the kernel option.
+- **Omarchy's kernel:** the seven-line SuiPlay0X1 fan entry from 7.5. That would replace the DKMS package.
+
+## Syncing with upstream
+
+Merge when Omarchy publishes a release, not on every commit:
+
+```bash
+git fetch upstream --tags
+git merge <release tag>
+suiplay/test
+```
+
+Conflicts should only appear in `README.md` and `AGENTS.md`. After a merge, check whether anything in the table above can be dropped.
