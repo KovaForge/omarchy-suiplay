@@ -1,0 +1,308 @@
+#!/bin/bash
+
+# Builds a complete Omarchy system for a SuiPlay0X1 in a container, without root
+# and without the device.
+#
+#   suiplay/install/build-image SETTINGS OUTPUT
+#
+# SETTINGS is a copy of settings.example, kept outside this repository. The
+# account and Wi-Fi passwords are asked for when it does not hold them.
+# OUTPUT is a folder outside this repository. It gets:
+#
+#   system.tar.zst    the root system, for the @, @home and @log subvolumes
+#   efi/              what goes on the EFI partition
+#   build-info        what was built, with checksums
+#   known_hosts       the new system's SSH identity
+#
+# OUTPUT holds the Wi-Fi password and the account's password hash. Keep it
+# private, and delete it after the install.
+
+set -euo pipefail
+
+IMAGE=docker.io/archlinux/archlinux:base-devel
+# The key Omarchy's own installer trusts. Checked by its full fingerprint.
+OMARCHY_KEY=40DFB630FF42BCFFB047046CF0134EE680CAC571
+OMARCHY_KEY_URL=https://raw.githubusercontent.com/omacom/omarchy-iso/HEAD/builder/omarchy.gpg
+
+die() { echo "build-image: $*" >&2; exit 1; }
+step() { printf '\n== %s\n' "$*"; }
+
+# ---------------------------------------------------------------- the container
+
+in_target() { chroot /target /usr/bin/env -i PATH=/usr/share/omarchy/bin:/usr/bin HOME=/root LANG=en_US.UTF-8 TERM=dumb "$@"; }
+as_user() {
+  in_target setpriv --reuid="$USER_NAME" --regid="$USER_NAME" --init-groups \
+    env HOME="/home/$USER_NAME" USER="$USER_NAME" LOGNAME="$USER_NAME" SHELL=/bin/bash OMARCHY_PATH=/usr/share/omarchy "$@"
+}
+
+install_packages() {
+  step "Preparing the package tools"
+  pacman-key --init
+  pacman-key --populate archlinux
+  curl -fsSL --retry 3 -o /tmp/omarchy.gpg "$OMARCHY_KEY_URL"
+  pacman-key --add /tmp/omarchy.gpg
+  pacman-key --lsign-key "$OMARCHY_KEY"
+  cp /repo/default/pacman/mirrorlist-stable /etc/pacman.d/mirrorlist
+
+  # Omarchy's own pacman.conf. The hooks that build boot images wait until the
+  # system is set up, as in Omarchy's installer.
+  mkdir -p /tmp/hooks /cache/pkg
+  chmod 755 /cache /cache/pkg
+  local hook
+  for hook in 60-mkinitcpio-remove 60-limine-mkinitcpio-remove-pre 80-limine-efi-deploy 90-limine-mkinitcpio-remove-post \
+    90-mkinitcpio-install 90-omarchy-boot-splash 91-omarchy-initcpio-rebuild; do
+    ln -sf /dev/null "/tmp/hooks/$hook.hook"
+  done
+  sed '/^\[options\]/a CacheDir = /cache/pkg/\nHookDir = /target/etc/pacman.d/hooks/\nHookDir = /tmp/hooks/' \
+    /repo/default/pacman/pacman-stable.conf >/tmp/pacman.conf
+  pacman --config /tmp/pacman.conf --noconfirm -Sy --needed omarchy-keyring
+
+  step "Building the SuiPlay packages"
+  id builder &>/dev/null || useradd -m builder
+  local package
+  for package in omarchy-suiplay ayaneo-ec-dkms; do
+    cp -r "/repo/suiplay/packages/$package" "/home/builder/$package"
+    chown -R builder: "/home/builder/$package"
+    (cd "/home/builder/$package" && runuser -u builder -- env PKGDEST=/home/builder makepkg -df --noconfirm)
+  done
+
+  step "Installing Omarchy"
+  mkdir -p /target/{dev,proc,sys,run,tmp,var/lib/pacman}
+  chmod 1777 /target/tmp
+  local mount
+  for mount in dev proc sys; do
+    mount --rbind "/$mount" "/target/$mount"
+  done
+  cp /etc/resolv.conf /tmp/resolv.conf
+
+  # The package list the published release installs, not this checkout's.
+  pacman --config /tmp/pacman.conf --noconfirm -Sddw omarchy
+  local release=(/cache/pkg/omarchy-[0-9]*.pkg.tar.zst)
+  mapfile -t packages < <(
+    {
+      bsdtar -xOf "$(printf '%s\n' "${release[@]}" | sort -V | tail -n 1)" usr/share/omarchy/install/omarchy-base.packages
+      # What Omarchy's installer adds to that list (omarchy-iso, image.packages
+      # and archinstall.packages), without the parts for other hardware.
+      printf '%s\n' base base-devel sudo git openssh linux-firmware amd-ucode mkinitcpio btrfs-progs dosfstools zram-generator \
+        pipewire pipewire-alsa pipewire-jack pipewire-pulse gst-plugin-pipewire libpulse wireplumber alsa-firmware sof-firmware \
+        limine efibootmgr systemd-ukify snapper omarchy-keyring omarchy omarchy-settings omarchy-nvim omarchy-boot lua51 luarocks \
+        linux-omarchy linux-omarchy-headers
+      # Omarchy adds these on the device after looking at its hardware. Here, so
+      # the first start needs no network.
+      printf '%s\n' vulkan-radeon linux-omarchy-xpadneo xpadneo inputplumber dkms
+    } | sed 's/[[:space:]]*#.*//; /^$/d' | sort -u
+  )
+  pacman --config /tmp/pacman.conf --root /target --noconfirm -Sy --needed "${packages[@]}"
+  pacman --config /tmp/pacman.conf --root /target --noconfirm -U /home/builder/*.pkg.tar.*
+}
+
+set_up_system() {
+  step "Setting up the system"
+  # Marks this as an image for another machine. Omarchy then leaves its hardware
+  # setup, and the package keyring, to the first start on the device.
+  install -d -m 755 /target/var/lib/omarchy/image
+  printf 'format=1\nplatform=x86\n' >/target/var/lib/omarchy/image/target
+  install -m 644 /dev/null /target/var/lib/omarchy/image/pacman-keyring
+
+  echo "$HOST_NAME" >/target/etc/hostname
+  echo "LANG=en_US.UTF-8" >/target/etc/locale.conf
+  printf 'KEYMAP=us\nXKBLAYOUT=us\n' >/target/etc/vconsole.conf
+  sed -i 's/^#en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /target/etc/locale.gen
+  in_target locale-gen
+  [[ -e /target/usr/share/zoneinfo/$TIME_ZONE ]] || die "unknown TIME_ZONE: $TIME_ZONE"
+  ln -sfn "/usr/share/zoneinfo/$TIME_ZONE" /target/etc/localtime
+  in_target systemd-machine-id-setup
+  # Not encrypted, like GameOS. The shared EFI partition is never repaired at
+  # start (last field 0), as Omarchy does beside Windows.
+  cat >/target/etc/fstab <<'FSTAB'
+UUID=@ROOT_UUID@  /         btrfs  noatime,compress=zstd:1,subvol=@      0 0
+UUID=@ROOT_UUID@  /home     btrfs  noatime,compress=zstd:1,subvol=@home  0 0
+UUID=@ROOT_UUID@  /var/log  btrfs  noatime,compress=zstd:1,subvol=@log   0 0
+UUID=@EFI_UUID@   /boot     vfat   umask=0077                            0 0
+FSTAB
+
+  step "Creating the account"
+  # The same steps as omarchy-provision-owner.
+  in_target useradd -m -G wheel -s /bin/bash "$USER_NAME"
+  printf '%s:%s\n' "$USER_NAME" "$PASSWORD_HASH" root "$PASSWORD_HASH" | in_target chpasswd -e
+  echo "%wheel ALL=(ALL:ALL) ALL" >/target/etc/sudoers.d/00-omarchy-wheel
+  chmod 440 /target/etc/sudoers.d/00-omarchy-wheel
+
+  step "Running Omarchy's own setup"
+  # Before that setup turns the firewall on. After it, ufw would try to load the
+  # rule into this machine's kernel.
+  in_target ufw allow ssh
+  # Snapper cannot create its folder here, because the container is not btrfs.
+  # Omarchy then only fills in the settings, and install makes the folder.
+  install -Dm644 /target/usr/share/omarchy/default/snapper/root /target/etc/snapper/configs/root
+  in_target env OMARCHY_MIRROR=stable OMARCHY_LOG_TO_STDOUT=1 omarchy-apply-system --install-user "$USER_NAME" --first-install
+  as_user env OMARCHY_LOG_TO_STDOUT=1 omarchy-provision-user --force --first-install
+  # Omarchy signs in by itself because its disk password was the lock. Here it is
+  # the owner's choice, because the drive is not encrypted.
+  in_target omarchy-system-login "$USER_NAME" --autologin
+  in_target systemctl enable inputplumber.service
+
+  step "SSH and Wi-Fi"
+  install -d -m 700 "/target/home/$USER_NAME/.ssh"
+  install -m 600 /settings/authorized_keys "/target/home/$USER_NAME/.ssh/authorized_keys"
+  in_target chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME/.ssh"
+  printf '%s\n' "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PermitRootLogin no" \
+    >/target/etc/ssh/sshd_config.d/10-omarchy-suiplay.conf
+  in_target ssh-keygen -A
+  in_target systemctl enable sshd.service
+
+  local connection=/target/etc/NetworkManager/system-connections/suiplay.nmconnection
+  install -D -m 600 /dev/null "$connection"
+  # NetworkManager's file format gives a backslash a meaning.
+  printf '%s\n' "[connection]" "id=suiplay" "type=wifi" "autoconnect=true" "" \
+    "[wifi]" "mode=infrastructure" "ssid=${WIFI_NAME//\\/\\\\}" "" \
+    "[wifi-security]" "key-mgmt=wpa-psk" "psk=${WIFI_PASSWORD//\\/\\\\}" "" \
+    "[ipv4]" "method=auto" "" "[ipv6]" "method=auto" >"$connection"
+}
+
+set_up_boot() {
+  local version cmdline efi=/out/efi
+  version=$(basename /target/usr/lib/modules/*-omarchy)
+
+  step "Setting up the boot loader"
+  # GameOS stays first. Every later Limine update reads these too.
+  #   ENABLE_LIMINE_FALLBACK=no  never write the shared EFI/BOOT folder
+  #   UEFI_BOOT_ORDER=last       a boot entry made again goes behind GameOS
+  cat >/target/etc/default/limine <<'LIMINE'
+ESP_PATH="/boot"
+ENABLE_LIMINE_FALLBACK=no
+UEFI_BOOT_ORDER=last
+KERNEL_CMDLINE[default]+=" root=UUID=@ROOT_UUID@ zswap.enabled=0 rootflags=subvol=@ rw rootfstype=btrfs"
+LIMINE
+  # These write to the EFI partition, for a boot loader that is not used here.
+  in_target systemctl mask systemd-boot-random-seed.service systemd-boot-update.service
+
+  # The SuiPlay's own setup command, told that this is one. It saves the boot
+  # option in a scratch folder, because it is not root, and builds no image.
+  install -d -m 777 /target/tmp/suiplay /target/tmp/suiplay/limine
+  printf 'Mysten Labs, Inc.\n' >/target/tmp/suiplay/sys_vendor
+  printf 'SuiPlay0X1\n' >/target/tmp/suiplay/product_name
+  printf '#!/bin/bash\nexec "$@"\n' >/target/tmp/suiplay/sudo
+  printf '#!/bin/bash\n' >/target/tmp/suiplay/omarchy-boot-rebuild
+  chmod 755 /target/tmp/suiplay/{sudo,omarchy-boot-rebuild}
+  as_user env PATH=/tmp/suiplay:/usr/share/omarchy/bin:/usr/bin OMARCHY_DMI_PATH=/tmp/suiplay \
+    OMARCHY_BOOT_LIMINE_DROPINS=/tmp/suiplay/limine omarchy-suiplay-setup
+  install -m 644 /target/tmp/suiplay/limine/suiplay.conf /target/etc/limine-entry-tool.d/suiplay.conf
+
+  step "Building the boot image"
+  # Without autodetect and kms, which would pick what this machine needs. The
+  # device builds its own, smaller image on the first start.
+  mkdir -p "$efi/EFI/limine" "$efi/EFI/Linux"
+  in_target mkinitcpio --kernel "$version" --no-cmdline --uki /tmp/omarchy.efi -S autodetect -S kms
+  cp /target/tmp/omarchy.efi "$efi/EFI/Linux/omarchy_linux-omarchy.efi"
+  (($(stat -c %s "$efi/EFI/Linux/omarchy_linux-omarchy.efi") <= 128 * 1024 * 1024)) || die "the boot image is larger than Limine can load (128 MiB)"
+  cp /target/usr/share/limine/BOOTX64.EFI "$efi/EFI/limine/limine_x64.efi"
+
+  # The menu entry as limine-entry-tool writes it, so that tool finds and updates
+  # it later. The tool itself only runs with a mounted EFI partition.
+  cmdline=$(
+    declare -A KERNEL_CMDLINE
+    for file in /target/etc/limine-entry-tool.d/*.conf /target/etc/default/limine; do source "$file"; done
+    xargs <<<"${KERNEL_CMDLINE[default]}"
+  )
+  cp /target/usr/share/omarchy/default/limine/limine.conf "$efi/limine.conf"
+  cat >>"$efi/limine.conf" <<ENTRY
+
+/+Omarchy
+comment: Omarchy
+comment: machine-id=$(</target/etc/machine-id) order-priority=50
+  //linux-omarchy
+  comment: Kernel version: $version
+  comment: kernel-id=linux-omarchy
+  protocol: efi
+  path: boot():/EFI/Linux/omarchy_linux-omarchy.efi#$(b2sum <"$efi/EFI/Linux/omarchy_linux-omarchy.efi" | cut -d ' ' -f 1)
+  cmdline: $cmdline
+ENTRY
+}
+
+pack() {
+  step "Packing"
+  local key
+  for key in /target/etc/ssh/ssh_host_*_key.pub; do
+    echo "omarchy-suiplay $(cut -d ' ' -f 1,2 "$key")"
+  done >/out/known_hosts
+
+  umount -R -l /target/{dev,proc,sys}
+  find /target/{tmp,run,boot,var/cache/pacman/pkg} -mindepth 1 -delete
+  ln -sfn ../run/systemd/resolve/stub-resolv.conf /target/etc/resolv.conf
+  tar -c -C /target --numeric-owner --acls --xattrs --xattrs-include='*' . | zstd -q -T0 -5 -o /out/system.tar.zst
+
+  cat >/out/build-info <<INFO
+built=$(date -u +%Y-%m-%dT%H:%MZ)
+omarchy=$(in_target pacman -Q omarchy | cut -d ' ' -f 2)
+kernel=$(in_target pacman -Q linux-omarchy | cut -d ' ' -f 2)
+packages=$(in_target pacman -Qq | wc -l)
+user=$USER_NAME
+system_bytes=$(du -sxB1 /target | cut -f 1)
+efi_bytes=$(du -sB1 /out/efi | cut -f 1)
+INFO
+  (cd /out && find build-info known_hosts system.tar.zst efi -type f -exec sha256sum {} + >checksums)
+}
+
+if [[ ${1:-} == "--inside" ]]; then
+  source /settings/settings
+  install_packages
+  set_up_system
+  set_up_boot
+  pack
+  exit
+fi
+
+# ------------------------------------------------------------- on this machine
+
+(($# == 2)) || die "usage: suiplay/install/build-image SETTINGS OUTPUT"
+((EUID != 0)) || die "run this as your normal user"
+repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
+settings=$(realpath -e -- "$1")
+output=$(realpath -m -- "$2")
+for path in "$settings" "$output"; do
+  [[ $path/ != "$repo"/* ]] || die "$path is inside this public repository. Keep it somewhere else"
+done
+[[ ! -e $output || -z $(ls -A "$output") ]] || die "$output is not empty"
+
+HOST_NAME="" USER_NAME="" TIME_ZONE="" SSH_KEYS="" WIFI_NAME="" WIFI_PASSWORD=""
+source "$settings"
+[[ $HOST_NAME =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "HOST_NAME may only have small letters, digits and dashes"
+[[ $USER_NAME =~ ^[a-z_][a-z0-9_-]*$ && $USER_NAME != "root" ]] || die "USER_NAME may only have small letters, digits, dashes and underscores"
+[[ -n $TIME_ZONE && -n $WIFI_NAME ]] || die "TIME_ZONE and WIFI_NAME are needed"
+ssh-keygen -lf "$SSH_KEYS" >/dev/null || die "SSH_KEYS must name a public key file"
+! grep -q "PRIVATE KEY" "$SSH_KEYS" || die "SSH_KEYS names a private key. Use the .pub file"
+
+ask() {
+  local again
+  read -rsp "$2: " "$1" && echo
+  read -rsp "The same again: " again && echo
+  [[ ${!1} == "$again" ]] || die "those were not the same"
+}
+[[ -n $WIFI_PASSWORD ]] || ask WIFI_PASSWORD "Password of the Wi-Fi network $WIFI_NAME"
+((${#WIFI_PASSWORD} >= 8)) || die "a Wi-Fi password has at least 8 characters"
+ask password "New password for the account $USER_NAME on the device"
+[[ -n $password ]] || die "the account needs a password"
+
+# In memory, and gone when this ends.
+umask 077
+secrets=$(mktemp -d "${XDG_RUNTIME_DIR:?}/omarchy-suiplay.XXXXXX")
+trap 'rm -rf "$secrets"' EXIT
+PASSWORD_HASH=$(openssl passwd -6 -stdin <<<"$password")
+for name in HOST_NAME USER_NAME TIME_ZONE WIFI_NAME WIFI_PASSWORD PASSWORD_HASH; do
+  printf '%s=%q\n' "$name" "${!name}"
+done >"$secrets/settings"
+cp "$SSH_KEYS" "$secrets/authorized_keys"
+mkdir -p "$output"
+
+# Root in the container is your own account outside it. The extra rights are for
+# mounting /dev, /proc and /sys inside the new system, in the container only.
+# Downloads are kept in a volume, so a second build is quick.
+podman run --rm --name omarchy-suiplay-build --cap-add SYS_ADMIN \
+  --security-opt seccomp=unconfined --security-opt unmask=ALL --security-opt label=disable \
+  -v "$repo:/repo:ro" -v "$secrets:/settings:ro" -v "$output:/out" -v "${SUIPLAY_CACHE:-omarchy-suiplay-packages}:/cache" \
+  "$IMAGE" bash /repo/suiplay/install/build-image --inside
+
+echo
+cat "$output/build-info"
+echo "Done: $output ($(du -sh "$output" | cut -f 1)). Keep it private, and delete it after the install."
