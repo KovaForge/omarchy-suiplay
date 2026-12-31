@@ -307,3 +307,52 @@ speed.
   password, GitHub sign-in optional, SSH keys imported), then
   updates and games. Autologin after setup. Controller and
   on-screen keyboard are the fallback, never the primary path.
+
+## Developing without the hardware
+
+Most contributors will not have a SuiPlay0X1 on their desk, and
+that must not block them. OSP is developed hardware-in-the-loop
+where a device is available, and device-less everywhere else. Both
+paths are first class.
+
+- `docs/HARDWARE.md` is the contract. It records what the device
+  actually reports (DMI strings, sysfs layout, input devices, power
+  and thermal behaviour) so code can be written against recorded
+  reality instead of guesses. If you need a fact that is not in it,
+  ask for a probe rather than assuming; whoever has the device
+  runs it read-only and the answer lands in HARDWARE.md for
+  everyone after you.
+- Recorded fixtures over live access. Probe output captured from
+  the real device (sanitised: no serials, MACs, SSIDs, or personal
+  details) lives in the repo as test fixtures. Detection scripts,
+  quirk logic, and parsers are tested against those fixtures, so a
+  contributor with no device gets the same pass/fail signal as one
+  with the hardware.
+- Mock the device boundary. Code that reads sysfs, hwmon, input
+  devices, or DMI takes the root path or fixture directory as an
+  input, never hardcodes `/sys` in a way tests cannot redirect.
+  The same code then runs on the device, in CI, and on a laptop.
+- VMs and acceptance tests carry the desktop side. Session
+  switching, first-run flow, QR provisioning UI, on-screen
+  keyboard, and game launch are exercised in qemu and the existing
+  acceptance test harness at the device's resolution and rotation,
+  no hardware required.
+- Label the evidence honestly. Every change states one of:
+  verified on hardware (with dated probe evidence), verified
+  against fixtures/VM only, or needs hardware check. The third is
+  a normal, respectable state, not a failure. It tells the next
+  person with a device exactly what to run.
+- Hardware verification is a queue, not a gate on writing code.
+  Changes that need a device collect in that queue and are verified
+  in batches by whoever has one connected, following the
+  hardware-in-the-loop rules above. A change is not merged into a
+  release until its hardware check is done, but it is never blocked
+  from being written, reviewed, or tested device-less.
+- Nothing in the build requires the device. Packages, images, and
+  the installer build on any Arch machine or in CI. The device is
+  for verification, not compilation.
+- Design for the second device. AYANEO 2S shares most of this
+  hardware; keep detection and quirks per-device and data-driven so
+  supporting another handheld is adding a profile and fixtures, not
+  rewriting logic. Contributors with other handhelds are welcome
+  on the same terms: probe, record, fixture, verify.
