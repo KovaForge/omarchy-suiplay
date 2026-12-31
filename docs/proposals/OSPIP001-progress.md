@@ -14,10 +14,19 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | 13. Omarchy becomes the default | **Done early,** at the owner's request. The checks of waves 7 to 12 are still to do |
 | 14 and 15 | Not started |
 
+## 1 January 2027: the long test failed, and the lock screen now only dims
+
+- **The long test failed.** Locked and dark for 75 minutes, the device still answered at 00:45:13. The command that switches the panel on answered `ok`, and nothing came after it. The device stopped and was found powered off: one short press of the power button started it at 04:01. When it went off is not known.
+- **The cause is unknown.** Both stops came right after `hyprctl` dpms enable. Neither left shutdown lines or a saved crash record. In the second, the armed lockup detectors and restart on panic did not act. Dark times of up to about 6 minutes came back every time.
+- **Workaround, not a fix:** from `omarchy-suiplay` 0.1.0-7, on this device `omarchy-brightness-display off` dims the backlight to 1% and leaves the panel powered. Locking and waking go through that command. The earlier level comes back on touch, a key that reaches the lock screen, Quick Access, RC, unlocking, or the next start of the desktop. The controller's buttons and sticks do not bring it back.
+- **Not covered:** sleep, which powers the panel down by itself, and anything that runs `hyprctl` dpms directly. An Omarchy update that changes `omarchy-brightness-display` leaves the patch out and says so in the update output. Check that before updating: without it, locking switches the panel off again.
+- **A hint, not proof:** GameOS's log shows one sleep in January 2026 that never woke. The next start reported an uncorrected hardware error (reset reason `0x08000800`, data fabric sync flood). 235 of 245 GameOS sleeps woke.
+- **Next step:** the same 75 minute locked test with the panel dimmed and powered.
+
 ## 31 December 2026, night: keyboard and unlocking by touch
 
 - **State of the device:** `omarchy-suiplay` 0.1.0-6 is installed, without a restart. The keyboard service runs, fcitx5 does not, and all three patches are in. With simulated presses, RC shows and hides the keyboard and Quick Access opens and closes the menu. The lock screen was not touched.
-- **Next step:** try it by hand on the unlocked desktop. **Do not lock the device yet:** the lock screen turns the display off after 5 seconds without input and on again at the next touch, and the first session may have frozen at that. Unlock by hand, with a keyboard plugged in, only after the screen-off test.
+- **Next step:** try it by hand on the unlocked desktop. Do not lock the device before `omarchy-suiplay` 0.1.0-7 is on it (see above).
 
 Tested by simulated taps on a hidden 960x600 desktop, with the device's Hyprland version and Omarchy shell:
 
@@ -84,9 +93,9 @@ Read from the logs on 31 December 2026, nothing changed on the device. Times are
 | The same, woken by the SSH command after 30 seconds, and once more after a few seconds | Came back both times |
 | Unlocking by tapping the password on the on-screen keyboard, simulated | Worked all four times |
 | Saved crash records | None |
-| Locked and dark for 75 minutes, as in the session that stopped | **Running** |
+| Locked and dark for 75 minutes, as in the session that stopped | **Failed:** the device stopped as the panel was switched on, and was found powered off |
 
-- **The freeze did not come back.** The cause of the first stop is still unknown. A screen that comes on again does not freeze this device every time.
+- **Short dark times came back every time, the long one did not.** The cause is unknown.
 - **What was different at 19:21:** the screen had been off for about 75 minutes, with the session locked and almost nothing running. The package was also older.
 - **Seen each time the panel powers up:** one or two `Goodix-TS` read errors (-121), and nothing else new. The touchscreen may lose its power with the panel. If so, a real finger cannot wake a dark screen and a button has to. Simulated touches cannot show that. **Check by hand.**
 - **To repeat it:** add the boot option to the `cmdline` line of `/boot/limine.conf`, restart, and set the values above by hand. To undo, take the option out again. The rest is gone after a restart.

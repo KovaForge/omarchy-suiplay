@@ -11,18 +11,20 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 package="$ROOT/suiplay/packages/omarchy-suiplay"
-export OMARCHY_DMI_PATH="$tmp/dmi" OMARCHY_SUIPLAY_SHELL="$tmp/shell" OMARCHY_SUIPLAY_PATCHES="$package" PATH="$package:$PATH"
+export OMARCHY_DMI_PATH="$tmp/dmi" OMARCHY_SUIPLAY_SHELL="$tmp/shell" OMARCHY_SUIPLAY_BIN="$tmp/shell/bin" OMARCHY_SUIPLAY_PATCHES="$package" PATH="$package:$PATH"
 mkdir -p "$tmp"/{dmi,shell,stock}
 device() { printf 'Mysten Labs, Inc.\n' >"$tmp/dmi/sys_vendor"; printf '%s\n' "$1" >"$tmp/dmi/product_name"; }
-files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml)
+files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml bin/omarchy-brightness-display)
 
 # This branch can be ahead of the Omarchy release that the patches are for. Then
 # point SUIPLAY_STOCK_SHELL at that release's shell to test the patching too. The
 # disk image build always does it, on the release itself.
 stock=${SUIPLAY_STOCK_SHELL:-$ROOT/shell}
-for file in "${files[@]}"; do
+for file in "${files[@]:0:3}"; do
   install -Dm644 "$stock/$file" "$tmp/stock/$file"
 done
+# Omarchy 4.6.3's own copy: the one in this branch is already newer.
+install -Dm755 "$ROOT/suiplay/fixtures/omarchy-brightness-display" "$tmp/stock/${files[3]}"
 reset() { rm -rf "$tmp/shell"; cp -r "$tmp/stock" "$tmp/shell"; }
 same() { diff -r "$tmp/stock" "$tmp/shell" >/dev/null; }
 sums() { omarchy-suiplay-shell status | grep -c ": $1" || true; }
@@ -44,7 +46,7 @@ if [[ $(sums stock) == "${#files[@]}" ]]; then
   same || fail "remove brings the stock files back"
   pass "the patches go in once and come out clean"
 else
-  echo "not tested: patching, because this Omarchy is not the release the patches are for"
+  echo "not tested: patching the shell, because this Omarchy is not the release the patches are for"
 fi
 
 reset
@@ -73,3 +75,48 @@ done
 pass "the menu and keyboard buttons are sent and bound"
 ! grep -q 'show_prefs' "$package/us_wide.yaml" || fail "the keyboard has no key that opens a menu"
 pass "only the keyboard is above the lock screen, which only keeps its field on"
+
+# Locking calls "omarchy-brightness-display off", and waking or unlocking calls "on".
+# Run the patched command against stand-ins for the backlight and Hyprland.
+reset
+device "SuiPlay0X1"
+omarchy-suiplay-shell apply >/dev/null 2>&1
+[[ -x $tmp/shell/${files[3]} ]] || fail "the patched command can still be run"
+mkdir -p "$tmp"/{stub,home,run}
+printf '40000\n' >"$tmp/level"
+cat >"$tmp/stub/brightnessctl" <<STUB
+#!/bin/bash
+case "\$*" in
+*" get") cat "$tmp/level" ;;
+*" max") echo 65535 ;;
+*" set "*) echo "\${@: -1}" >"$tmp/level" ;;
+esac
+STUB
+printf '#!/bin/bash\necho "$@" >>%q\n' "$tmp/hyprctl" >"$tmp/stub/hyprctl"
+printf '#!/bin/bash\necho backlight\n' >"$tmp/stub/omarchy-hw-display"
+printf '#!/bin/bash\n' >"$tmp/stub/omarchy-shell"
+printf '#!/bin/bash\necho "[]"\n' >"$tmp/stub/omarchy-hyprland-monitor-focused"
+chmod +x "$tmp"/stub/*
+blank() { HOME="$tmp/home" XDG_RUNTIME_DIR="$tmp/run" PATH="$tmp/stub:$PATH" "$tmp/shell/${files[3]}" "$1"; }
+level() { cat "$tmp/level"; }
+switched_off() { grep -q 'action = "disable"' "$tmp/hyprctl" 2>/dev/null; }
+
+blank off
+[[ $(level) == 656 ]] || fail "off dims to 1%" "level: $(level)"
+switched_off && fail "off leaves the panel powered"
+blank off
+blank on
+[[ $(level) == 40000 ]] || fail "on brings back the level from before the first off" "level: $(level)"
+pass "on a SuiPlay, locking dims the panel, keeps it powered, and waking restores it"
+
+printf '300\n' >"$tmp/level"
+blank off
+blank on
+[[ $(level) == 300 ]] || fail "a level below 1% is left as it is" "level: $(level)"
+pass "a panel already dimmer is left as it is"
+
+printf '40000\n' >"$tmp/level"
+device "Another model"
+blank off
+switched_off && [[ $(level) == 40000 ]] || fail "another computer still switches its panel off"
+pass "another computer still switches its panel off"

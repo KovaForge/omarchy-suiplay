@@ -1,0 +1,37 @@
+#!/bin/bash
+
+# omarchy:summary=Dim the SuiPlay0X1 panel instead of turning it off, or bring it back
+# omarchy:args=<dim|restore>
+# omarchy:hidden=true
+
+# Both times the device stopped, it was right after its panel was switched back
+# on. The cause is unknown, so until it is found the panel stays powered and only
+# the backlight goes down. The patched omarchy-brightness-display calls this.
+
+set -euo pipefail
+
+action=${1:-}
+[[ $action == @(dim|restore) ]] || { echo "Usage: omarchy-suiplay-dim <dim|restore>" >&2; exit 2; }
+
+# The level from before, kept across restarts: systemd brings a dim one back.
+saved="$HOME/.local/state/omarchy-suiplay/brightness"
+[[ $action == dim || -f $saved ]] || exit 0
+
+# A wake can come while the lock is still dimming.
+exec {lock}>"${XDG_RUNTIME_DIR:-/tmp}/omarchy-suiplay-dim.lock"
+flock "$lock"
+
+device=$(omarchy-hw-display)
+
+if [[ $action == dim ]]; then
+  current=$(brightnessctl -d "$device" get)
+  # 1%, the lowest level Omarchy's own brightness keys go to. It still shows.
+  lowest=$((($(brightnessctl -d "$device" max) + 99) / 100))
+  ((current > lowest)) || exit 0
+  mkdir -p "${saved%/*}"
+  printf '%s\n' "$current" >"$saved"
+  brightnessctl -q -d "$device" set "$lowest"
+elif [[ -f $saved ]]; then
+  brightnessctl -q -d "$device" set "$(<"$saved")"
+  rm -f "$saved"
+fi
