@@ -24,9 +24,9 @@ the device. OSP fixes that properly, not with a workaround:
   gamescope gaming session; Omarchy Hyprland is a menu item, a
   keybind, or a controller combo away. Autologin, no friction.
 - **Push games over SSH.** Build on your machine, `oma-push` to the
-  device, the game appears in the grid and plays with the built-in
-  controller. Web games, native games, and Windows games through
-  Proton.
+  device, the game appears in the app menu and plays with the built-in
+  controller. Native Linux games first; a browser game is only a
+  stopgap. `oma-push` is not built yet.
 - **Internet in the first minute.** First run starts with QR Wi-Fi
   provisioning from your phone. Then you sign in with GitHub, which
   creates your user and imports your SSH keys, so game push works
