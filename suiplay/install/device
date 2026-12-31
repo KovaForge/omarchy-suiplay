@@ -39,8 +39,12 @@ loader='\EFI\limine\limine_x64.efi'
 # Not plain "Omarchy": one of Omarchy's migrations deletes entries of that name.
 label="Omarchy SuiPlay"
 snapshots=(omarchy-suiplay-backup-root omarchy-suiplay-backup-home)
+# Holds the start of @ until the record is in it.
+unfinished=@omarchy-unfinished
 mode=write
 access=ro
+# The boot order to go back to when adding the boot entry does not work out.
+old_order=""
 
 say() { echo "$*" >&2; }
 die() { echo "STOPPED: $*" >&2; exit 1; }
@@ -71,6 +75,8 @@ check_device() {
 check_power() {
   local supply mains=0 charge=0
   for supply in "$power"/*; do
+    # The battery of a controller, for example.
+    [[ $(cat "$supply/scope" 2>/dev/null) != "Device" ]] || continue
     case $(cat "$supply/type" 2>/dev/null) in
     Mains) if [[ $(cat "$supply/online") == 1 ]]; then mains=1; fi ;;
     Battery) if [[ -r $supply/capacity ]]; then charge=$(<"$supply/capacity"); fi ;;
@@ -159,11 +165,11 @@ free_bytes() { df --output=avail -B1 "$1" | tail -n 1; }
 
 check_nothing_installed() {
   local name
-  for name in @ @home @log; do
+  for name in @ @home @log "$unfinished"; do
     [[ ! -e $top/$name ]] || die "the subvolume $name already exists. Run undo first"
   done
-  for name in limine.conf EFI/limine; do
-    [[ ! -e $efi/$name ]] || die "$name already exists on the EFI partition. Run undo first"
+  for name in "$efi"/limine.conf* "$efi/EFI/limine"; do
+    [[ ! -e $name ]] || die "${name#"$efi/"} already exists on the EFI partition. Run undo first"
   done
   [[ -z $(find "$efi/EFI" -ipath '*/linux/omarchy_*' -print -quit) ]] || die "an Omarchy kernel is already on the EFI partition. Run undo first"
   [[ -z $(entries_for "$loader") ]] || die "a boot entry for Omarchy already exists. Run undo first"
@@ -180,10 +186,11 @@ prepare() {
   (($(free_bytes "$efi") > 2 * $2)) || die "the EFI partition does not have enough free space"
 
   say "Creating Omarchy's subvolumes beside GameOS's root and home"
-  run btrfs subvolume create "$top/@"
-  # Marks the subvolumes as ours before anything else happens. Undo needs it.
-  run mkdir -p "$top/@/${record%/*}"
-  run touch "$top/@/$record"
+  # @ appears with the record in it, which tells undo that it is ours.
+  run btrfs subvolume create "$top/$unfinished"
+  run mkdir -p "$top/$unfinished/${record%/*}"
+  run touch "$top/$unfinished/$record"
+  run mv "$top/$unfinished" "$top/@"
   run btrfs subvolume create "$top/@home"
   run btrfs subvolume create "$top/@log"
 }
@@ -248,26 +255,43 @@ boot() {
   [[ $(gameos_efi_files) == "$before" ]] || die "a GameOS file on the EFI partition changed. Do not restart. Compare it with the backup"
 
   say "Adding the boot entry behind GameOS"
+  # From here to the last check, any way out takes the entry back: see clean_up.
+  # A lost connection must not stop this halfway.
+  trap '' HUP INT PIPE TERM
+  [[ $mode != "write" ]] || old_order=$order
   # --create-only leaves the boot order alone, so GameOS is first at every moment.
   run efibootmgr --quiet --create-only --disk "$drive" --part "$efi_part" --label "$label" --loader "$loader"
   if [[ $mode == "write" ]]; then
     entry=$(entries_for "$loader")
-    [[ $entry =~ ^[0-9A-F]{4}$ ]] || die "the boot entry was not created. GameOS still starts. Run undo"
+    [[ $entry =~ ^[0-9A-F]{4}$ ]] || die "the boot entry was not created"
   else
     entry=NEW
   fi
   run efibootmgr --quiet --bootorder "$order,$entry"
   if [[ $mode == "write" ]]; then
-    if [[ $(boot_order) != "$order,$entry" ]]; then
-      say "The firmware did not keep the boot order. Putting the old one back."
-      efibootmgr --quiet --delete-bootnum --bootnum "$entry" || true
-      efibootmgr --quiet --bootorder "$order" || true
-      check_gameos_first "$(boot_order)"
-      die "Omarchy has no boot entry. GameOS is still first. Run undo"
-    fi
+    [[ $(boot_order) == "$order,$entry" ]] || die "the firmware did not keep the boot order"
     check_gameos_first "$(boot_order)"
+    old_order=""
     say "Installed. GameOS is first in the boot order and still starts by default."
   fi
+}
+
+# Runs at the end, however the end comes.
+clean_up() {
+  local entry
+  if [[ -n $old_order ]]; then
+    say "Taking Omarchy's boot entry back"
+    for entry in $(entries_for "$loader"); do
+      efibootmgr --quiet --delete-bootnum --bootnum "$entry" || true
+    done
+    [[ $(boot_order) == "$old_order" ]] || efibootmgr --quiet --bootorder "$old_order" || true
+    if (check_gameos_first "$(boot_order)"); then
+      say "Omarchy has no boot entry. GameOS is still first."
+    else
+      say "DO NOT RESTART the device. Run undo now, which puts GameOS first again."
+    fi
+  fi
+  rm -rf "$work/files" "$work/list"
 }
 
 # ------------------------------------------------------------------ start once
@@ -304,6 +328,10 @@ delete_subvolume() {
 
 undo() {
   local entries before expected machine_id="" name
+  # Left by a power cut in the first moment of an install.
+  if is_subvolume "$top/$unfinished"; then
+    delete_subvolume "$top/$unfinished"
+  fi
   if [[ ! -e $top/@ ]]; then
     [[ -z $(entries_for "$loader") && ! -e $efi/limine.conf && ! -e $efi/EFI/limine && ! -e $top/@home && ! -e $top/@log ]] ||
       die "parts of an Omarchy are here, but not the record this install leaves. Nothing was removed"
@@ -331,11 +359,8 @@ undo() {
   fi
 
   say "Removing Omarchy's files from the EFI partition"
-  for name in limine.conf limine.conf.old EFI/limine ${machine_id:+"$machine_id"}; do
-    [[ ! -e $efi/$name ]] || run rm -r "$efi/$name"
-  done
-  for name in "$efi"/EFI/Linux/omarchy_*; do
-    [[ ! -e $name ]] || run rm "$name"
+  for name in "$efi"/limine.conf* "$efi/EFI/limine" "$efi"/EFI/Linux/omarchy_* ${machine_id:+"$efi/$machine_id"}; do
+    [[ ! -e $name ]] || run rm -r "$name"
   done
   if grep -qx 'efi_linux=created' "$top/@/$record" && [[ -d $efi/EFI/Linux ]]; then
     run rmdir --ignore-fail-on-non-empty "$efi/EFI/Linux"
@@ -371,14 +396,16 @@ backup_end() {
   done
 }
 
+# Prints what the backup does not get.
 backup_start() {
   local name inner
   check_power
-  backup_end
+  backup_end >&2
   for name in root home; do
-    run btrfs subvolume snapshot -r "$top/$name" "$top/omarchy-suiplay-backup-$name"
+    run btrfs subvolume snapshot -r "$top/$name" "$top/omarchy-suiplay-backup-$name" >&2
     while IFS= read -r -d '' inner; do
-      say "Not in the backup, because it is a subvolume of its own: ${inner#"$top/"}"
+      # A snapshot leaves out subvolumes inside it. GameOS may have empty ones.
+      [[ -z $(ls -A "$inner") ]] || echo "${inner#"$top/"}"
     done < <(find "$top/$name" -mindepth 1 -type d -inum 256 -print0)
   done
 }
@@ -441,7 +468,7 @@ main() {
     return
   fi
   open_drive
-  trap 'rm -rf "$work/files" "$work/list"' EXIT
+  trap clean_up EXIT
   case $action in
   prepare) prepare "$@" ;;
   system) system ;;

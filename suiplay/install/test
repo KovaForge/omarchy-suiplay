@@ -75,6 +75,7 @@ fi
 btrfs -q subvolume create "$top/root"
 btrfs -q subvolume create "$top/home"
 btrfs -q subvolume create "$top/root/var-lib-machines"
+btrfs -q subvolume create "$top/home/apart" && echo "apart" >"$top/home/apart/file"
 mkdir -p "$top/root/etc" "$top/home/gamer/Steam/steamapps/"{common/Game,compatdata/1} "$efi/EFI/"{fedora,BOOT} "$boot/loader/entries"
 echo "gameos" >"$top/root/etc/os-release"
 echo "secret" >"$top/root/etc/shadow" && chmod 000 "$top/root/etc/shadow"
@@ -94,6 +95,7 @@ echo "Mysten Labs, Inc." >"$tmp/dmi/sys_vendor"
 echo "SuiPlay0X1" >"$tmp/dmi/product_name"
 echo Mains >"$tmp/power/AC/type" && echo 1 >"$tmp/power/AC/online"
 echo Battery >"$tmp/power/BAT/type" && echo 95 >"$tmp/power/BAT/capacity"
+mkdir "$tmp/power/controller" && echo Battery >"$tmp/power/controller/type" && echo Device >"$tmp/power/controller/scope" && echo 100 >"$tmp/power/controller/capacity"
 
 # --------------------------------------------------------------------- stand-ins
 
@@ -144,9 +146,15 @@ create-only)
   [[ $part == 1 ]]
   printf '%s\n' "0002|$label|$FAKE_PART_UUID|$loader" >>entries
   # A firmware that puts new entries first by itself.
-  [[ ${FAKE_FIRMWARE:-} != "new-first" ]] || echo "0002,$(<order)" >order
+  [[ ${FAKE_FIRMWARE:-} != new-first* ]] || echo "0002,$(<order)" >order
   ;;
-bootorder) [[ ${FAKE_FIRMWARE:-} == "new-first" && $number == *0002* ]] || echo "$number" >order ;;
+bootorder)
+  case ${FAKE_FIRMWARE:-} in
+  new-first) [[ $number == *0002* ]] || echo "$number" >order ;;
+  new-first-error) exit 5 ;;
+  *) echo "$number" >order ;;
+  esac
+  ;;
 bootnext) [[ ${FAKE_FIRMWARE:-} == "no-next" ]] || echo "$number" >next ;;
 delete-bootnext) : >next ;;
 delete-bootnum)
@@ -324,6 +332,8 @@ works backup gamer@device "$tmp/backup"
 unchanged original "backup"
 grep -q '^checked=' "$tmp/backup/record" || fail "a backup is marked as checked"
 [[ $(stat -c %a "$tmp/backup") == 700 ]] || fail "only the owner can read the backup"
+grep -qx 'left_out=home/apart' "$tmp/backup/record" && grep -A 1 "NOT IN IT" "$tmp/log" | grep -q "home/apart" || fail "the backup says what is not in it"
+! grep -q 'var-lib-machines' "$tmp/backup/record" || fail "an empty subvolume is not worth a warning"
 grep -q 'compatdata/1/save' "$tmp/backup/home.sha256" || fail "saved games are in the backup"
 ! grep -q 'common/Game' "$tmp/backup/home.sha256" || fail "games are left out of the backup"
 for part in efi boot root home; do
@@ -363,6 +373,9 @@ FAKE_FREE=100000000000 refuses "a full drive" "less than 100G" "${install[@]}"
 echo "- [ ] Owner's go" >>"$SUIPLAY_PREFLIGHT"
 refuses "an open pre-flight item" "Owner's go" "${install[@]}"
 sed -i '$d' "$SUIPLAY_PREFLIGHT"
+mv "$SUIPLAY_PREFLIGHT" "$tmp/moved.md"
+refuses "a missing pre-flight file" "nothing is ticked" "${install[@]}"
+mv "$tmp/moved.md" "$SUIPLAY_PREFLIGHT"
 sed -i.good '/^checked=/d' "$tmp/backup/record"
 refuses "a backup that was not checked" "not a finished and checked backup" "${install[@]}"
 mv "$tmp/backup/record.good" "$tmp/backup/record"
@@ -387,6 +400,10 @@ for name in @ @home @log; do
   refuses "an unknown $name" "Nothing was removed" undo gamer@device --write
   btrfs subvolume delete "$top/$name" >/dev/null
 done
+btrfs -q subvolume create "$top/@omarchy-unfinished"
+refuses "the start of an install that was cut off" "already exists" "${install[@]}"
+works undo gamer@device --write
+unchanged original "undo of an install that was cut off"
 echo x >"$efi/limine.conf"
 refuses "a boot loader that is there" "already exists" "${install[@]}"
 rm "$efi/limine.conf"
@@ -424,6 +441,7 @@ mkdir -p "$top/@/.snapshots/1" "$efi/$machine/limine_history"
 btrfs -q subvolume snapshot -r "$top/@" "$top/@/.snapshots/1/snapshot"
 echo "history" >"$efi/$machine/limine_history/1"
 echo "old" >"$efi/limine.conf.old"
+echo "old" >"$efi/limine.conf.bak.1"
 works start-once gamer@device
 state >"$tmp/installed"
 works undo gamer@device
@@ -451,15 +469,17 @@ mv "$tmp/good.zst" "$build/system.tar.zst"
 (cd "$build" && find . -type f ! -name checksums -exec sha256sum {} + >checksums)
 pass "an interrupted install leaves GameOS alone, and undo clears it"
 
-# A firmware that puts new entries first, and will not have it otherwise.
-export FAKE_FIRMWARE=new-first
-! command_runs "${install[@]}" || fail "install notices the wrong boot order"
-export -n FAKE_FIRMWARE
-unset FAKE_FIRMWARE
-grep -q "Omarchy has no boot entry. GameOS is still first" "$tmp/log" || fail "install takes its boot entry back"
-unchanged gameos "a firmware that reorders" gameos
-works undo gamer@device --write
-unchanged original "undo after a firmware that reorders"
+# Firmware that puts new entries first, and ignores or refuses another order.
+for firmware in new-first new-first-error; do
+  export FAKE_FIRMWARE=$firmware
+  ! command_runs "${install[@]}" || fail "install notices the wrong boot order"
+  unset FAKE_FIRMWARE
+  grep -q "Omarchy has no boot entry. GameOS is still first" "$tmp/log" || fail "install takes its boot entry back"
+  cmp <(echo 0003,0000,0001) "$tmp/nvram/order" || fail "GameOS is first after $firmware"
+  unchanged gameos "firmware that reorders" gameos
+  works undo gamer@device --write
+  unchanged original "undo after firmware that reorders"
+done
 pass "GameOS stays first when the firmware puts Omarchy first"
 
 # Omarchy was made the default, and then has to go.

@@ -30,9 +30,11 @@ It asks for a new password for your account on the device. The first build downl
 suiplay/install/backup player@192.0.2.10 /path/on/encrypted/drive/suiplay-backup
 ```
 
-Wait for "The backup is complete, and every file was read back." Steam games are left out, because Steam downloads them again. Saved games are in. Add `--with-games` to have both.
+Wait for "The backup is complete, and every file was read back." Steam games are left out, because Steam downloads them again. Saved games are in, except those that a game keeps in its own folder. If you are not sure, add `--with-games`.
 
-The backup holds everything on the device, also your sign-ins and the wallet's files. Never share it. Check it again at any time with `suiplay/install/backup --check FOLDER`.
+If it ends with a list under "NOT IN IT", those folders were not copied. Copy them yourself if you need them.
+
+The backup holds everything on the device, also your sign-ins and the wallet's files. Never share it. Disconnect the drive, connect it again and check the copy once more, so it is read from the drive and not from memory: `suiplay/install/backup --check FOLDER`.
 
 ## 3. Go through the checklist
 
@@ -54,7 +56,7 @@ Now restart the device once. **GameOS should open as always.** If it does not, s
 suiplay/install/start-once player@192.0.2.10
 ```
 
-Then restart the device from GameOS's own menu. Omarchy opens, that one time. Its first start takes a few minutes, because it sets itself up for the device. Every start after that opens GameOS again, so run this line each time you want Omarchy.
+Then restart the device from GameOS's own menu. Omarchy opens, that one time. Its first start takes a few minutes, because it sets itself up for the device. Every start after that should open GameOS again (the first try on the device has to prove it), so run this line each time you want Omarchy.
 
 Changed your mind before restarting? Add ` --cancel`.
 
@@ -66,11 +68,24 @@ ssh -o HostKeyAlias=omarchy-suiplay -o UserKnownHostsFile=~/suiplay-build/known_
 
 ## If something goes wrong
 
-**Omarchy hangs, or the screen stays black.** Wait five minutes on the first start. Then hold the power button until the device is off, about 10 seconds, and switch it on. GameOS opens. Omarchy had only that one start, so there is nothing to put right first.
+**Omarchy hangs, or the screen stays black.** Wait five minutes on the first start. Then hold the power button until the device is off, about 10 seconds, and switch it on. GameOS opens, because Omarchy had only that one start.
 
-**GameOS does not open.** Switch the device off and on once more. If that does not help, connect a USB keyboard, open the firmware's boot menu while it starts, and choose "Fedora". That is GameOS.
+**GameOS does not open.** Switch the device off and on once more. If that does not help, connect a USB keyboard, open the firmware's boot menu while it starts, and choose "Fedora". That is GameOS. If that fails too, see "Put GameOS's boot files back".
 
-**Installing stopped halfway.** GameOS still starts. Run undo, then install again.
+**Installing stopped halfway.** Read the last message before you restart the device. If it says not to restart, run undo first. Otherwise GameOS still starts: run undo, then install again.
+
+### Put GameOS's boot files back
+
+You need a USB stick with any Linux, a USB keyboard and the backup. Start the device from the stick, open a terminal, and find the drive with `lsblk`: its first partition is 600M. Here it is `/dev/nvme0n1`.
+
+```bash
+sudo mount /dev/nvme0n1p1 /mnt
+zstd -dc /path/to/suiplay-backup/efi.tar.zst | sudo tar -x --no-same-owner -C /mnt ./EFI/fedora ./EFI/BOOT
+sudo umount /mnt
+sudo efibootmgr --create --disk /dev/nvme0n1 --part 1 --label Fedora --loader '\EFI\fedora\shimx64.efi'
+```
+
+The last line puts GameOS first. `layout.txt` in the backup shows the boot entries as they were. If it names another file for "Fedora", use that one. The other archives, `boot`, `root` and `home`, open the same way.
 
 ## Take Omarchy off again
 
@@ -85,6 +100,8 @@ This shows what it will remove. Add ` --write` to do it. **Everything you kept i
 ## In Omarchy, never use
 
 - **Setup > Security > Secure Boot**, or the command `omarchy boot switch`. It replaces the boot loader, and can take the first place in the boot order and the EFI folder that GameOS shares.
+- **Hibernation.** The build turns it off. GameOS would change the drive while Omarchy sleeps on it, and that damages both.
+- **Factory reset.** It would rewrite the boot files. It refuses today, because it needs something that only Omarchy's own installer makes.
 - **Firmware updates.** They are not tested on this device, and a failed one cannot be undone.
 
 Normal Omarchy updates are fine. They keep GameOS first.

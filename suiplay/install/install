@@ -28,7 +28,8 @@ grep -q '^checked=' "$backup/record" 2>/dev/null || die "$backup is not a finish
 if [[ $mode == "write" ]]; then
   (cd "$backup" && sha256sum --quiet -c checksums) || die "the backup is damaged. Make a new one"
   # "Recommended" items are the owner's choice.
-  open=$(grep '^- \[ \]' "$preflight" | grep -v '^- \[ \] Recommended') || true
+  grep -q '^- \[x\]' "$preflight" || die "nothing is ticked in $preflight"
+  open=$(grep '^[[:space:]]*[-*+] *\[ *\]' "$preflight" | grep -v '\] Recommended') || true
   [[ -z $open ]] || die "these pre-flight items are not done yet:"$'\n'"$open"
 fi
 
@@ -37,7 +38,7 @@ grep -qx "root_uuid=$root_uuid" "$backup/record" && grep -qx "efi_uuid=$efi_uuid
   die "the backup is of another device"
 
 if [[ $mode == "write" ]]; then
-  trap 'code=$?; ((code == 0)) || say "Not finished. GameOS still starts by default. To remove what was added, run undo."; disconnect' EXIT
+  trap 'code=$?; ((code == 0)) || say "Not finished. Read the message above before you restart the device. To remove what was added, run undo."; disconnect' EXIT
 fi
 on_device prepare "$mode" "$(size system_bytes)" "$(size efi_bytes)"
 if [[ $mode == "write" ]]; then

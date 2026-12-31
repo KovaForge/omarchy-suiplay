@@ -8,7 +8,8 @@
 #
 # FOLDER has to be new or empty. It gets an archive and a list of checksums for
 # each of: the system, the user data, /boot and the EFI partition. Games that
-# Steam can download again are left out without --with-games. Saved games are in.
+# Steam can download again are left out without --with-games. Saved games are in,
+# except those that a game keeps in its own folder.
 #
 # The copy holds everything on the device, such as sign-ins and the wallet's
 # files. Keep it on an encrypted drive, and do not share it.
@@ -39,8 +40,13 @@ check() {
     fi
     unshare -r rm -rf "$scratch"
   done
+  sync -f "$folder"
   echo "checked=$(date -u +%Y-%m-%dT%H:%MZ)" >>"$folder/record"
   say "The backup is complete, and every file was read back."
+  if grep -q '^left_out=' "$folder/record"; then
+    say "NOT IN IT, because these are btrfs subvolumes of their own. Copy them yourself if you need them:"
+    sed -n 's/^left_out=/  /p' "$folder/record" >&2
+  fi
 }
 
 if [[ $# == 2 && $1 == "--check" ]]; then
@@ -58,7 +64,7 @@ umask 077
 
 connect "$1"
 trap 'on_device backup-end || say "The snapshots omarchy-suiplay-backup-root and -home are still on the device. Run backup again to remove them."; disconnect' EXIT
-on_device backup-start
+left_out=$(on_device backup-start)
 on_device backup-layout >"$folder/layout.txt"
 for part in "${parts[@]}"; do
   say "Copying $part"
@@ -67,4 +73,5 @@ for part in "${parts[@]}"; do
 done
 (cd "$folder" && sha256sum layout.txt ./*.tar.zst ./*.sha256 >checksums)
 printf 'root_uuid=%s\nefi_uuid=%s\ngames=%s\n' "$root_uuid" "$efi_uuid" "$games" >"$folder/record"
+[[ -z $left_out ]] || sed 's/^/left_out=/' <<<"$left_out" >>"$folder/record"
 check
