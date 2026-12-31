@@ -9,8 +9,25 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | 3. `omarchy-suiplay` package | Done: reviewed and tested without the device |
 | 4. `ayaneo-ec-dkms` package | Done: reviewed and tested without the device |
 | 5. Package repository | Moved to just before wave 15 |
-| 6. Backup, install scripts, first start beside GameOS | **Half done:** scripts written and tested without the device. Backup and first start wait for the owner |
+| 6. Backup, install scripts, first start beside GameOS | **Done:** installed beside GameOS, first start worked. The restart from Omarchy back into GameOS is still to be seen |
 | 7 to 15 | Not started |
+
+## 31 December 2026, evening: first start on the device
+
+- **State of the device:** Omarchy is installed beside GameOS, and running. GameOS is first in the boot order. No one-time start is set.
+- **Next step:** restart from Omarchy. GameOS has to open. Then read the boot order again.
+
+| Step | Result |
+| --- | --- |
+| Backup | 51 minutes over Wi-Fi with the read back, 481,873 files, no difference |
+| Dry run, then install | Clean, then 7 minutes at about 10 MB/s |
+| Restart 1 | GameOS opened. The boot order was unchanged, with Omarchy last |
+| `start-once`, restart 2 | Omarchy answered on SSH in under a minute. Its first-start setup took 26 seconds, and the desktop followed |
+| Omarchy | No failed units. Desktop upright at 1920x1200, Wi-Fi, sound output, touchscreen and InputPlumber's controller are detected. Only the picture and the network were tested |
+
+- **The boot order changed during the one-time start.** Before: `0002,0000,0003,0004,0005,0001`. In Omarchy: `0002,0001,0000`. GameOS (0002) is still first and BootNext is empty, but Omarchy (0001) moved up, and the firmware's generic entries for CD, removable and network devices are gone. It was already so at the first look, before the first-start setup had finished, and stayed so after it. The log shows no boot entry tool, so the firmware is the likely cause, not proven.
+- **For the automatic fall back:** this firmware does not leave the list alone. Compare which entry is first, never the whole line.
+- **Seen in the log, not looked into:** a Bluetooth firmware message at start (the adapter is on afterwards), "Invalid chip" from the `bmc150` accelerometer driver, and repeated "Cannot enable" from one USB port.
 
 ## 31 December 2026, evening: review of waves 3 and 4
 

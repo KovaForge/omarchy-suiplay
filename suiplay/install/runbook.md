@@ -1,6 +1,6 @@
 # Installing Omarchy beside GameOS
 
-**Not run on a SuiPlay0X1 yet.** The scripts are tested on a copy of GameOS's drive layout.
+**Run once on a SuiPlay0X1**, on 31 December 2026, up to the first start of Omarchy. `undo` has only been tested on a copy of GameOS's drive layout.
 
 GameOS stays on the device, stays first, and is not changed. Omarchy gets its own part of the drive, its own files on the EFI partition and its own boot entry. You type every command on your own computer, in the folder of this repository. `player@192.0.2.10` stands for your account and address on the device.
 
