@@ -98,7 +98,11 @@ exercised the way OSP will use it.
   pattern. OSP pins and verifies this profile.
 - Extra buttons arrive on the AT keyboard device: volume up/down
   and F15 to F18, which InputPlumber includes in the composite
-  device. Power button and Video Bus are standard ACPI devices.
+  device. Upstream InputPlumber later split SuiPlay into its own
+  composite configuration after finding it emits unmodified F21
+  to F24 for Guide, QuickAccess, and the rear buttons, verified
+  on a SuiPlay with Bazzite; OSP should pin a version with that
+  fix rather than the older AYANEO 2S-derived profile. Power button and Video Bus are standard ACPI devices.
 - Gyro is a bmi323 IMU on I2C, bmi323_i2c, exposed as an iio
   device with a mount matrix in the InputPlumber profile, so gyro
   aiming works through the virtual pad.
@@ -223,8 +227,7 @@ point of no return.
 ### Fan control
 
 The driver already exists and is mainline: `ayaneo-ec`, merged for
-Linux 7.1, by Antheas Kapenekakis, the same author as the
-InputPlumber SuiPlay profile. It provides hwmon fan speed and PWM
+Linux 7.1, by Antheas Kapenekakis, the Handheld Daemon author. It provides hwmon fan speed and PWM
 control, battery charge limits, and controller power control over
 the ACPI-mapped EC, and all AYANEO devices with that EC use the
 same registers: PWM enable 0x4A, PWM 0x4B, fan speed 0x76. The
