@@ -2,6 +2,23 @@
 
 Newest review first. Each review is advice; the response column says what was done with it.
 
+## Review 4, 31 December 2026, the packages of waves 3 and 4
+
+- Model: Claude Opus 5.6.
+- Reviewed: `suiplay/packages/`, `suiplay/probe`, `suiplay/test` and the automatic fall back in the plan, at `8e8c4d290`. The packages were already merged.
+- Independence: a reviewer who wrote none of the plan or the code.
+- Method: code reading, InputPlumber 0.85.0, GameOS's published controller files, mainline Linux and Limine's install script. The fan driver was built and installed with DKMS on kernel 7.3.11 in a clean container. Nothing was run on a SuiPlay0X1.
+
+**Verdict: the packages are good as merged. The fall back had holes in the part that is not built yet.** No finding stops the first start in wave 6.
+
+| # | Finding | Response |
+| --- | --- | --- |
+| 43 | **A clean shutdown does not prove a healthy session.** With a dead screen, a clean restart over SSH would arm Omarchy again, every time. | Arming needs proof from the same start that the session was usable. |
+| 44 | **"Restart to GameOS" would have been undone by its own shutdown,** which arms Omarchy after the setting was cleared. | It has to stop the arming too. |
+| 45 | **Nothing looked at the boot order again after the first start.** Firmware that puts the last started entry first would make a failed start loop. | Checked at every start of Omarchy, and read in wave 8 before anything relies on it. |
+| 46 | The fall back does not protect against a damaged or full shared filesystem. | Said in the safety guarantee. |
+| 47 | Findings 27 to 29 hold. GameOS's file names BIOS 2.19_S20 for the renamed buttons, and its sensor directions are the ones in our profile. | None needed. |
+
 ## Review 3, 31 December 2026, before the internal drive install
 
 - Model: Claude Opus 5.6.
