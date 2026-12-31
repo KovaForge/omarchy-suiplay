@@ -24,10 +24,11 @@ All of it without the device.
 
 | What | How |
 | --- | --- |
-| The build | Run in full twice: 908 packages, 9.1GB installed, 3.7GB packed, about 3 minutes once the packages are downloaded. The result was unpacked and read: accounts, SSH, Wi-Fi, services, boot options, fan driver |
-| Install and undo of that build | 58 and 9 seconds on a folder that stands in for the drive. Every GameOS file, subvolume and boot entry unchanged after each |
+| The build | Run in full three times: 908 packages, 9.1GB installed, 3.7GB packed, about 3 minutes once the packages are downloaded. The result was unpacked and read: accounts, SSH, Wi-Fi, services, boot options, fan driver |
+| Install and undo of that build | About a minute and under 10 seconds, on a folder that stands in for the drive. Every GameOS file, subvolume and boot entry unchanged after each |
 | Backup, install, start-once, undo and more than 20 refusals | `suiplay/install/test`, on folders here and on a disk image with real partitions in CI |
-| The test itself | 33 guards broken on purpose, one at a time. Each made it fail, except one that has a second guard behind it. Breaking both made it fail |
+| The test itself | 39 guards broken on purpose, one at a time. 37 made it fail. The other two have a second guard behind them, and breaking both made it fail |
+| Independent review | Review 3 in the [review file](OSPIP001-review-opus.md): two holes in the safety guarantee and eleven smaller points, all fixed |
 
 ### Not verified until it runs on the device
 
@@ -40,6 +41,7 @@ All of it without the device.
 
 - **Limine puts itself first by default**, and copies itself to `EFI/BOOT`, at every update of its package. `/etc/default/limine` in the build turns both off.
 - **A boot entry named "Omarchy" is deleted** by one of Omarchy's migrations, so ours is named "Omarchy SuiPlay".
+- **Hibernation is off in the build.** GameOS would change the shared drive while Omarchy sleeps on it.
 - **systemd writes a random seed to the EFI partition** of a machine that starts the way Omarchy does. The build masks that service.
 - **`omarchy boot switch` (Setup > Security > Secure Boot) must not be used here.** It can take the first place in the boot order and `EFI/BOOT`. Factory reset refuses by itself, because it needs a copy of the system that only Omarchy's own installer makes.
 - **What Omarchy assumes about encryption:** it signs in by itself because the disk password was the lock, and its password store has no password for the same reason. On this unencrypted drive, anyone with the device can read both. Its commands for disk passwords do not apply.

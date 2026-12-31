@@ -2,6 +2,26 @@
 
 Newest review first. Each review is advice; the response column says what was done with it.
 
+## Review 3, 31 December 2026, before the internal drive install
+
+- Model: Claude Opus 5.6.
+- Reviewed: everything in `suiplay/install/` and the pre-flight file, at `e79e32d86`.
+- Independence: a fresh reviewer who wrote none of the code, asked whether any path can harm GameOS or stop it starting.
+- Method: code reading, Limine's own scripts, and experiments on copies of the scripts. Nothing was run on a SuiPlay0X1.
+
+**Verdict: no path was found that deletes or overwrites a GameOS file, subvolume or boot entry. Two paths broke the safety guarantee.** Both are fixed.
+
+| # | Finding | Response |
+| --- | --- | --- |
+| 35 | **A boot order write that fails with an error skipped the way back.** Omarchy could stay first. | From the moment the boot entry is made, every way out of the script takes it back and checks that GameOS is first. The test has this firmware now. |
+| 36 | **Hibernation was not turned off.** GameOS would change the shared drive while Omarchy sleeps on it, and waking would damage both. | `nohibernate` is in the boot options, and the runbook says why. |
+| 37 | The message after a failed install said that GameOS still starts, without checking. | It now says to read the message above first, and the device script says what it checked. |
+| 38 | A missing pre-flight file, or items written in another style, let the install through. | At least one item must be ticked, and every list style is seen. |
+| 39 | The backup said "complete" when a subvolume inside GameOS's was not copied. | It lists those at the end, and in the record. |
+| 40 | Some games keep saves in the folder that the backup leaves out. | Said in the runbook, with `--with-games` as the answer. |
+| 41 | The runbook had no steps to put GameOS's boot files back. | Added. Not rehearsed on the device. |
+| 42 | Small: a controller's battery counted as the device's, a power cut in the first moment left `@` without its record, `limine.conf` copies stayed after undo, the read-back could come from memory, the build's files were readable by others, and factory reset was missing from the runbook. | All fixed. |
+
 ## Review 2, 31 December 2026, before the first code
 
 - Model: Claude Opus 5.6.
