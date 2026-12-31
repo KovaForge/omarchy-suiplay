@@ -371,6 +371,68 @@ GameOS, nothing modified:
   handheld forks can adopt?
 - AYANEO 2S as a second target in the same fork, or a sibling fork?
 
+
+## Decisions settled
+
+Settled by the owner on 31 December 2026. These override earlier
+recommendations and open questions where they conflict.
+
+1. **Fully self-sufficient.** Omarchy-SuiPlay (OSP) must have it
+   all in this fork: kernel configuration and any kernel patches,
+   drivers, firmware, InputPlumber profile, fan control, sessions,
+   installer, and first-run setup. No depending on another distro's
+   handheld quirks being present, and no step that only works
+   because some external project happens to ship the right package.
+   If a component is needed for usability, this fork packages it,
+   pins it, or carries the patch, and FORK.md says where it came
+   from and how it is updated. The install must work offline once
+   the packages are on the device.
+2. **Disk allocation.** No games are being installed on GameOS,
+   because none of them really work there. GameOS keeps only basic
+   space, enough for itself, its updates, and rollback, and the
+   rest of the drive is allocated to OSP. The exact split is set
+   during pre-flight from measured GameOS usage plus headroom, and
+   any partition resize follows the go / no-go checklist.
+3. **Boot menu timeout 30 seconds**, long enough to choose
+   deliberately, with GameOS remaining selectable until OSP is
+   mastered and the owner flips the default.
+4. **Account creation on first run, autologin after.** First boot
+   asks for a username and password and creates the account. From
+   then on the device autologins to the gaming session with no
+   login friction, per the goals above.
+5. **Vladislava implements, Vladislava asks Opus.** The implementing
+   agent is Vladislava. She triggers the Opus review of this
+   proposal herself, per the implementation brief, and asks Opus
+   for advice at key decisions. Opus advises, Vladislava decides
+   and does the work.
+
+### First run: internet as soon as possible
+
+The device must get online fast on first boot, before anything
+else needs the network. First-run setup therefore starts with
+connectivity, controller-navigable, no keyboard required:
+
+- **QR Wi-Fi provisioning.** The device shows a QR code on screen.
+  Scanning it with a phone joins the phone to a temporary setup
+  hotspot the device broadcasts, or opens a local setup page, where
+  the owner picks the home network and enters its password on the
+  phone keyboard. The device then joins that network, confirms
+  internet reachability on screen, and tears the hotspot down.
+  Entering a Wi-Fi password with a controller on an on-screen
+  keyboard is the fallback, never the primary path.
+- **GitHub sign-in for account creation.** Offer sign-in with
+  GitHub using the OAuth device flow: the device shows a QR code
+  and a short code, the owner approves on their phone, and the
+  local account is created from the GitHub identity, username
+  prefilled, SSH public keys imported from GitHub so game push and
+  remote access work immediately. A local username and password
+  account remains available for anyone who does not want GitHub
+  involved, and GitHub sign-in never becomes a requirement to use
+  the device offline afterwards.
+- Order on first boot: connect to internet, create account, then
+  updates and game onboarding. Each step skippable except account
+  creation, and setup can be resumed later from settings.
+
 ## Implementation brief
 
 This section is for whoever implements this proposal, human or agent.
@@ -589,4 +651,7 @@ first. Staying on dual boot permanently is a valid end state.
 
 - 31 December 2026: initial draft, REA section, phase 1 recon
   findings, KovaForge games onboarding summary, implementation
-  brief, Opus review requirement.
+  brief, Opus review requirement, pre-flight checklist, dual boot
+  decision, settled decisions: self-sufficient fork, disk
+  allocation, 30 second boot timeout, first-run account with
+  autologin, QR Wi-Fi provisioning, GitHub sign-in.
