@@ -8,8 +8,9 @@ repo=$(cd -- "$here/../.." && pwd)
 say() { echo "$*" >&2; }
 die() { echo "STOPPED: $*" >&2; exit 1; }
 
-# Asks for the password that sudo needs on the device. It is kept in this
-# process only, and sent over the SSH connection each time.
+# Asks for the password that sudo needs on the device, or reads it from the file
+# named in SUIPLAY_PASSWORD_FILE. It is kept in this process only, and sent over
+# the SSH connection each time, never as part of a command.
 connect() {
   target=$1
   password=""
@@ -18,8 +19,13 @@ connect() {
   trap disconnect EXIT
   ssh "${ssh_options[@]}" -o ControlPath="$sockets/%C" "$target" true </dev/null || die "no SSH connection to $target"
   if ! ssh "${ssh_options[@]}" -o ControlPath="$sockets/%C" "$target" sudo -k -n true 2>/dev/null </dev/null; then
-    read -rsp "Password for sudo on the SuiPlay: " password || die "no password"
-    say
+    if [[ -n ${SUIPLAY_PASSWORD_FILE:-} ]]; then
+      [[ -r $SUIPLAY_PASSWORD_FILE ]] || die "the password file cannot be read"
+      IFS= read -r password <"$SUIPLAY_PASSWORD_FILE" || true
+    else
+      IFS= read -rsp "Password for sudo on the SuiPlay: " password || die "no password"
+      say
+    fi
     [[ -n $password ]] || die "no password"
   fi
   # A wrong password shows here, before anything else happens.

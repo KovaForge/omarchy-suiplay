@@ -89,7 +89,7 @@ for file in EFI/fedora/shimx64.efi EFI/fedora/grubx64.efi EFI/fedora/grub.cfg EF
 done
 echo "GameOS kernel" >"$boot/vmlinuz"
 echo "GameOS entry" >"$boot/loader/entries/ostree-1.conf"
-((disk_image == 0)) || mount -o subvol=root "${loop}p3" "$tmp/sysroot"
+((disk_image == 0)) || mount -o subvol=root,ro "${loop}p3" "$tmp/sysroot"
 
 echo "Mysten Labs, Inc." >"$tmp/dmi/sys_vendor"
 echo "SuiPlay0X1" >"$tmp/dmi/product_name"
@@ -99,11 +99,11 @@ mkdir "$tmp/power/controller" && echo Battery >"$tmp/power/controller/type" && e
 
 # --------------------------------------------------------------------- stand-ins
 
-# Boot entries as the device has them. Entries are "number|name|partition|file".
+# Boot entries with the numbers and order that the device has. Entries are "number|name|partition|file".
 mkdir "$tmp/nvram"
-printf '%s\n' "0000|Windows Boot Manager||" "0001|UEFI: CD||" "0003|Fedora|$part_uuid|\\EFI\\fedora\\shimx64.efi" >"$tmp/nvram/entries"
-echo 0003,0000,0001 >"$tmp/nvram/order"
-echo 0003 >"$tmp/nvram/current"
+printf '%s\n' "0000|Windows Boot Manager||" "0003|UEFI: CD||" "0004|UEFI: Removable||" "0005|UEFI: Network||" "0002|Fedora|$part_uuid|\\EFI\\fedora\\shimx64.efi" >"$tmp/nvram/entries"
+echo 0002,0000,0003,0004,0005 >"$tmp/nvram/order"
+echo 0002 >"$tmp/nvram/current"
 : >"$tmp/nvram/next"
 
 stub() { cat >"$tmp/bin/$1" && chmod +x "$tmp/bin/$1"; }
@@ -144,13 +144,13 @@ show)
   ;;
 create-only)
   [[ $part == 1 ]]
-  printf '%s\n' "0002|$label|$FAKE_PART_UUID|$loader" >>entries
+  printf '%s\n' "0001|$label|$FAKE_PART_UUID|$loader" >>entries
   # A firmware that puts new entries first by itself.
-  [[ ${FAKE_FIRMWARE:-} != new-first* ]] || echo "0002,$(<order)" >order
+  [[ ${FAKE_FIRMWARE:-} != new-first* ]] || echo "0001,$(<order)" >order
   ;;
 bootorder)
   case ${FAKE_FIRMWARE:-} in
-  new-first) [[ $number == *0002* ]] || echo "$number" >order ;;
+  new-first) [[ $number == *0001* ]] || echo "$number" >order ;;
   new-first-error) exit 5 ;;
   *) echo "$number" >order ;;
   esac
@@ -173,6 +173,7 @@ while [[ $1 == -* ]]; do
 done
 [[ $1 == "gamer@device" ]] || exit 255
 shift
+echo "$*" >>"$FAKE/sent"
 exec bash -c "$*"
 STUB
 
@@ -181,8 +182,8 @@ stub sudo <<'STUB'
 [[ $1 == "-k" ]] || exit 9
 [[ $2 != "-n" ]] || exit 1
 [[ $2 == "-S" && $3 == "-p" && $4 == "" ]] || exit 9
-read -r password
-[[ $password == "right" ]] || { echo "sudo: wrong password" >&2; exit 1; }
+IFS= read -r password
+[[ $password == ' right "pass\word ' ]] || { echo "sudo: wrong password" >&2; exit 1; }
 shift 4
 exec "$@"
 STUB
@@ -299,8 +300,8 @@ state() {
     sfdisk -d "$loop"
   fi
   if [[ ${1:-} == "gameos" ]]; then
-    grep -v '^0002|' "$tmp/nvram/entries"
-    sed 's/,0002$//' "$tmp/nvram/order"
+    grep -v '^0001|' "$tmp/nvram/entries"
+    sed 's/,0001$//' "$tmp/nvram/order"
   else
     tail -n 9 "$tmp"/nvram/{entries,order,next}
   fi
@@ -308,7 +309,8 @@ state() {
 unchanged() { diff "$tmp/$1" <(state "${@:3}") >>"$tmp/log" || fail "$2 leaves GameOS and the boot entries as they were"; }
 
 # Answers the password question, and keeps what the command says.
-command_runs() { "$here/$1" "${@:2}" >"$tmp/log" 2>&1 <<<"${password:-right}"; }
+command_runs() { "$here/$1" "${@:2}" >"$tmp/log" 2>&1 <<<"${password:-$right}"; }
+right=' right "pass\word '
 works() { command_runs "$@" || fail "$1 works"; }
 # refuses WHY MESSAGE COMMAND...  It must stop with that message, and change nothing.
 refuses() {
@@ -353,13 +355,16 @@ pass "backup finds a bad copy"
 
 works install gamer@device "$build" "$tmp/backup"
 unchanged original "a dry run"
-for step in "subvolume create $tmp/run/top/@home" "mount -t btrfs -o subvol=@" "cp .*limine.conf" "efibootmgr --quiet --create-only" "efibootmgr --quiet --bootorder 0003,0000,0001,NEW"; do
+for step in "subvolume create $tmp/run/top/@home" "mount -t btrfs -o subvol=@" "cp .*limine.conf" "efibootmgr --quiet --create-only" "efibootmgr --quiet --bootorder 0002,0000,0003,0004,0005,NEW"; do
   grep -q -- "would run: .*$step" "$tmp/log" || fail "a dry run shows the step: $step"
 done
 pass "a dry run shows the steps and changes nothing"
 
 install=(install gamer@device "$build" "$tmp/backup" --write)
 password=wrong refuses "a wrong password" "did not pass the checks" "${install[@]}"
+echo wrong >"$tmp/password"
+SUIPLAY_PASSWORD_FILE="$tmp/password" refuses "a wrong password in a file" "did not pass the checks" "${install[@]}"
+SUIPLAY_PASSWORD_FILE="$tmp/none" refuses "a missing password file" "cannot be read" "${install[@]}"
 echo "SuiPlay0X2" >"$tmp/dmi/product_name"
 refuses "another device" "not a SuiPlay0X1" "${install[@]}"
 echo "SuiPlay0X1" >"$tmp/dmi/product_name"
@@ -388,12 +393,12 @@ sed -i '$d' "$build/efi/limine.conf"
 cp "$tmp/backup/boot.tar.zst" "$tmp/good.zst" && echo x >>"$tmp/backup/boot.tar.zst"
 refuses "a damaged backup" "backup is damaged" "${install[@]}"
 cp "$tmp/good.zst" "$tmp/backup/boot.tar.zst"
-echo 0000,0003,0001 >"$tmp/nvram/order"
+echo 0000,0002,0003,0004,0005 >"$tmp/nvram/order"
 refuses "when GameOS is not first" "not first" "${install[@]}"
-echo 0003,0000,0001 >"$tmp/nvram/order"
+echo 0002,0000,0003,0004,0005 >"$tmp/nvram/order"
 echo 0000 >"$tmp/nvram/current"
 refuses "when GameOS is not running" "not started from GameOS" "${install[@]}"
-echo 0003 >"$tmp/nvram/current"
+echo 0002 >"$tmp/nvram/current"
 for name in @ @home @log; do
   btrfs -q subvolume create "$top/$name"
   refuses "an existing $name" "already exists" "${install[@]}"
@@ -407,18 +412,20 @@ unchanged original "undo of an install that was cut off"
 echo x >"$efi/limine.conf"
 refuses "a boot loader that is there" "already exists" "${install[@]}"
 rm "$efi/limine.conf"
-echo "0002|Limine|$part_uuid|\\EFI\\limine\\limine_x64.efi" >>"$tmp/nvram/entries"
+echo "0001|Limine|$part_uuid|\\EFI\\limine\\limine_x64.efi" >>"$tmp/nvram/entries"
 refuses "an existing boot entry" "already exists" "${install[@]}"
-sed -i '/^0002/d' "$tmp/nvram/entries"
+sed -i '/^0001/d' "$tmp/nvram/entries"
 refuses "to start Omarchy before it is installed" "no boot entry" start-once gamer@device
 unchanged original "every refusal"
 pass "install refuses each unsafe situation, and changes nothing"
 
-works "${install[@]}"
+# With the password in a file, and none typed.
+printf '%s' "$right" >"$tmp/password"
+password=none SUIPLAY_PASSWORD_FILE="$tmp/password" works "${install[@]}"
 unchanged gameos "install" gameos
-[[ $(<"$tmp/nvram/order") == 0003,0000,0001,0002 ]] || fail "GameOS is first, and Omarchy last"
+[[ $(<"$tmp/nvram/order") == 0002,0000,0003,0004,0005,0001 ]] || fail "GameOS is first, and Omarchy last"
 [[ ! -s $tmp/nvram/next ]] || fail "install does not start Omarchy"
-grep -qxF "0002|Omarchy SuiPlay|$part_uuid|\\EFI\\limine\\limine_x64.efi" "$tmp/nvram/entries" || fail "the boot entry is right"
+grep -qxF "0001|Omarchy SuiPlay|$part_uuid|\\EFI\\limine\\limine_x64.efi" "$tmp/nvram/entries" || fail "the boot entry is right"
 grep -qx "root=UUID=$root_uuid" "$efi/limine.conf" "$top/@/etc/default/limine" >>"$tmp/log" || fail "the boot options name the drive"
 ! grep -rq "_UUID@" "$efi/limine.conf" "$top/@/etc" || fail "no placeholder is left"
 cmp "$build/efi/EFI/Linux/omarchy_linux-omarchy.efi" "$efi/EFI/Linux/omarchy_linux-omarchy.efi" || fail "the boot image is complete"
@@ -429,7 +436,7 @@ pass "install adds Omarchy, and nothing of GameOS changes"
 
 refuses "a second install" "already exists" "${install[@]}"
 works start-once gamer@device
-[[ $(<"$tmp/nvram/next") == 0002 && $(<"$tmp/nvram/order") == 0003,0000,0001,0002 ]] || fail "start-once sets only the next start"
+[[ $(<"$tmp/nvram/next") == 0001 && $(<"$tmp/nvram/order") == 0002,0000,0003,0004,0005,0001 ]] || fail "start-once sets only the next start"
 works start-once gamer@device --cancel
 [[ ! -s $tmp/nvram/next ]] || fail "start-once --cancel clears it"
 FAKE_FIRMWARE=no-next refuses "when the firmware does not keep it" "did not keep the setting" start-once gamer@device
@@ -461,7 +468,7 @@ truncate -s 5M "$build/system.tar.zst"
 ! command_runs "${install[@]}" || fail "install notices half a system"
 grep -q "To remove what was added, run undo" "$tmp/log" || fail "install says what to do when it fails"
 unchanged gameos "half an install" gameos
-! grep -q '^0002' "$tmp/nvram/entries" || fail "half a system gets no boot entry"
+! grep -q '^0001' "$tmp/nvram/entries" || fail "half a system gets no boot entry"
 refuses "to start half a system" "no boot entry" start-once gamer@device
 works undo gamer@device --write
 unchanged original "undo of half an install"
@@ -475,7 +482,7 @@ for firmware in new-first new-first-error; do
   ! command_runs "${install[@]}" || fail "install notices the wrong boot order"
   unset FAKE_FIRMWARE
   grep -q "Omarchy has no boot entry. GameOS is still first" "$tmp/log" || fail "install takes its boot entry back"
-  cmp <(echo 0003,0000,0001) "$tmp/nvram/order" || fail "GameOS is first after $firmware"
+  cmp <(echo 0002,0000,0003,0004,0005) "$tmp/nvram/order" || fail "GameOS is first after $firmware"
   unchanged gameos "firmware that reorders" gameos
   works undo gamer@device --write
   unchanged original "undo after firmware that reorders"
@@ -484,7 +491,10 @@ pass "GameOS stays first when the firmware puts Omarchy first"
 
 # Omarchy was made the default, and then has to go.
 works "${install[@]}"
-echo 0002,0003,0000,0001 >"$tmp/nvram/order"
+echo 0001,0002,0000,0003,0004,0005 >"$tmp/nvram/order"
 works undo gamer@device --write
 unchanged original "undo with Omarchy first"
 pass "undo puts GameOS first again"
+
+! grep -qF 'pass\word' "$tmp/sent" "$tmp/log" || fail "the password is never in a command or a message"
+pass "the password stays out of commands and messages"
