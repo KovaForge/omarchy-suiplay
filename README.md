@@ -16,10 +16,10 @@ not let it be one: games that should run are unavailable, and there
 is no desktop, no terminal, and no way to push your own builds to
 the device. OSP fixes that properly, not with a workaround:
 
-- **Fully self-sufficient.** Kernel configuration and patches,
-  drivers, firmware, controller profile, fan control, sessions,
-  installer, and first-run setup all live in this fork, packaged
-  and pinned. No depending on another distro's handheld quirks.
+- **Fully self-sufficient.** Stock Omarchy plus one add-on package.
+  The fan driver, controller profile, sessions and first-run setup
+  all live in this fork, packaged and pinned. No depending on
+  another distro's handheld quirks.
 - **Console first, desktop one toggle away.** Boots into a
   gamescope gaming session; Omarchy Hyprland is a menu item, a
   keybind, or a controller combo away. Autologin, no friction.
@@ -33,7 +33,7 @@ the device. OSP fixes that properly, not with a workaround:
   immediately. No typing passwords with a controller.
 - **Safe to install.** Proven on an external USB-C SSD first while
   GameOS stays untouched on the internal drive, then installed into
-  its own btrfs subvolume beside GameOS once the trial passes. A USB
+  its own partitions beside GameOS once the trial passes. A USB
   stick is required for full backup and recovery. Every irreversible
   step goes through a starship-style go / no-go pre-flight checklist:
   backups proven, drivers verified in the target system, boot
@@ -46,8 +46,8 @@ the device. OSP fixes that properly, not with a workaround:
 Proposals:
 
 - [OSPIP001: Omarchy on SuiPlay0X1](docs/proposals/OSPIP001-omarchy-suiplay.md),
-  including recon findings, settled decisions, implementation
-  brief, and the pre-flight checklist
+  the plan: settled decisions, safety guarantee, waves and the
+  pre-flight checklist
 - [OSPIP002: Game onboarding](docs/proposals/OSPIP002-game-onboarding.md),
   the `game.yaml` manifest and `oma-push` deploy tool
 
@@ -63,8 +63,8 @@ GameOS (Fedora 43, kernel 6.19.8 Nobara build, rpm-ostree/bootc).
 | RAM | 16GB LPDDR5X, about 14GiB usable, 29.8G zram swap |
 | Storage | 512GB NVMe, Phison PS5021-E21, DRAM-less, PCIe 4 |
 | Display | 7 inch, native 1200x1920 portrait panel, landscape in use, modes include 1080x1920 and 800x1280; backlight `amdgpu_bl1` |
-| Touch | Goodix `GDIX1002` on `Goodix-TS`, 800x1280 coordinates, 5 touch slots; InputPlumber rotates it right |
-| Controller | Built-in pad is a USB Xbox 360 pad (`045e:028e`) on `xpad`, plus a `bmi323` gyro IMU, extra keys F15 to F18 and volume; InputPlumber's SuiPlay profile exposes an Xbox Elite pad |
+| Touch | Goodix `GDIX1002` on `goodix_ts`, 800x1280 coordinates, 5 fingers |
+| Controller | Built-in pad is a USB Xbox 360 pad (`045e:028e`) on `xpad`, plus a `bmi323` gyro IMU, four extra buttons and volume; InputPlumber presents it as an Xbox Elite pad |
 | Wi-Fi / Bluetooth | Intel AX210, Wi-Fi 6E, `iwlwifi` and `btusb` |
 | Audio | AMD ACP coprocessor, HDMI audio, and Realtek ALC269VC (`1f66:0103`) for speaker, headphones and mic |
 | microSD | Realtek RTS525A reader bound to `rtsx_pci` and `rtsx_pci_sdmmc` (`mmc0`); card not yet tested |
@@ -74,50 +74,24 @@ GameOS (Fedora 43, kernel 6.19.8 Nobara build, rpm-ostree/bootc).
 | Firmware | UEFI, Secure Boot disabled, Setup Mode, removable and network boot entries present |
 | Identity | DMI `sys_vendor` Mysten Labs, Inc., `product_name` SuiPlay0X1, BIOS 2.19_S20 |
 
-Omarchy's 7.3.6 kernel has the driver and firmware for every device
-listed above. The gaps are the fan driver, the panel rotation quirk
-and hardware tests on Omarchy, listed in the
-[driver inventory](docs/proposals/OSPIP001-omarchy-suiplay.md#driver-inventory).
-
-Notes that shape the design:
-
-- The microSD reader is present, but no card has been tested yet.
-  Removable installs go on a USB-C SSD or stick; recovery also needs
-  a USB stick.
-- Stock partition layout: 600M EFI, 1G ext4 `/boot`, and one large
-  btrfs partition holding root and home subvolumes. OSP installs
-  into its own subvolume with its own boot entry; GameOS keeps
-  basic space and OSP takes the rest.
-- No fan or PWM hwmon is exposed under stock GameOS 6.19.8, and
-  Omarchy's 7.3.6 `ayaneo-ec` has no SuiPlay match. Fan speed needs
-  `ayaneo-ec` from Linux 7.5 built with DKMS until Omarchy ships
-  7.5; until then the device's own automatic EC control stays in
-  charge.
-- Playtron ships the SuiPlay0X1 InputPlumber profile
-  (`24-playtron-suiplay0x1_v2.yaml`, MIT), matching on DMI and
-  handling the touchscreen orientation, BMI323 motion and side
-  keys. OSP carries it and must validate it against Arch's
-  InputPlumber 0.85.0 (GameOS runs 0.81.0).
-- Audio uses the generic ALC269VC autoconfig on GameOS, with no
-  SuiPlay-specific quirk or UCM. Speaker, headphones and microphone
-  still need testing on Omarchy.
-- Only `s2idle` suspend is available. On GameOS the internal
-  controller's USB port sometimes fails its resume reset and
-  re-enumerates a moment later. Ten suspend and resume cycles are a
-  trial gate.
-- The stock launcher, playserve, is an unstripped 82MB binary with
-  plugins for Epic, GOG, local games, and Steam. Local games
-  sideload from `~/.local/share/playtron/apps/local/` with a
-  `gameinfo.yaml` per game, which OSPIP002 builds on.
+Omarchy's kernel has a driver for every device listed above. The two
+additions this fork makes are fan readings and screen rotation. The
+full list, with what still needs testing, is in
+[HARDWARE.md](docs/HARDWARE.md).
 
 ## Status
 
-Proposal and recon phase. OSPIP001 and OSPIP002 are reviewed,
-hardware and driver recon is recorded, decisions are settled, and
-the work is split into 15 resumable waves. Next step is wave 1
-(documents and a read-only check script). Hardware bring-up happens
-on an external USB-C SSD first; the internal install starts only
-after the trial passes, on a fresh quota with the owner present.
+**Not usable yet. Nothing has run under Omarchy on the device.**
+
+The hardware checks are recorded, the plan is reviewed, and the first
+two packages build. Next is a trial from an external USB-C SSD, which
+leaves the internal drive alone. Installing beside GameOS comes only
+after that trial passes and the owner gives the go.
+
+- [Progress](docs/proposals/OSPIP001-progress.md): what is done and
+  the exact next step
+- [`suiplay/`](suiplay/): the packages and tools
+- [FORK.md](FORK.md): what this fork changes and how to sync it
 
 ---
 
