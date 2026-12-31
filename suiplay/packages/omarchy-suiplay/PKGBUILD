@@ -12,6 +12,7 @@ install=omarchy-suiplay.install
 optdepends=('ayaneo-ec-dkms: fan speed readings')
 source=('omarchy-hw-suiplay'
         'omarchy-suiplay-config'
+        'omarchy-suiplay-config.desktop'
         'omarchy-suiplay-default'
         'omarchy-suiplay-default.service'
         'omarchy-suiplay-fcitx5.conf'
@@ -28,10 +29,11 @@ source=('omarchy-hw-suiplay'
         '24-omarchy-suiplay.yaml'
         'omarchy-suiplay-buttons.yaml'
         'LICENSE')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
   install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-config omarchy-suiplay-setup omarchy-suiplay-default omarchy-suiplay-shell
+  install -Dm644 -t "$pkgdir/usr/share/applications" omarchy-suiplay-config.desktop
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" omarchy-suiplay-default.service
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" omarchy-suiplay-keyboard.service
   install -d "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"

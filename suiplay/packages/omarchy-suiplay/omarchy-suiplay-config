@@ -43,8 +43,25 @@ FILES=(
   .config/hypr/autostart.lua
 )
 MAX_SIZE=262144
-SECRET_NAMES='[a-z0-9_-]*(passw|passphrase|psk|secret|token|api_?-?key|private_?-?key|credential)[a-z0-9_-]*'
-SECRETS="-----BEGIN|gh[a-z]_[a-z0-9]{20}|github_pat_|suiprivkey|(sk|xox[a-z])-[a-z0-9-]{16}|AKIA[0-9A-Z]{16}|${SECRET_NAMES}[\"'\`]?\]? *[:=] *[\"'\`]?[^ \"'\`,;{}]{4}"
+MODEL=/sys/class/dmi/id/product_name
+# Names such as password, the usual shapes of keys, and sign-ins inside commands
+# and addresses. A password on its own, without any of these, is not recognised.
+SECRETS=$(
+  paste -sd '|' <<'LIST'
+-----BEGIN
+\bgh[a-z]_[a-z0-9]{20}
+github_pat_
+glpat-
+suiprivkey
+\b(sk|xox[a-z])-[a-z0-9-]{16}
+AKIA[0-9A-Z]{16}
+\bbearer[[:space:]]+[a-z0-9._~+/-]{8}
+://[^/@:[:space:]]+:[^/@[:space:]]+@
+[[:space:]](-u|--user)[[:space:]=]*["']?[^:[:space:]"']+:[^[:space:]]
+(passw(or)?d|passphrase|psk|--pass)["']?[[:space:]]+["']?[^[:space:]"']{4}
+(passw|passphrase|pwd|psk|secret|token|api[_-]?key|private[_-]?key|credential)[a-z0-9_-]*["'`]?\]?[[:space:]]*[:=][[:space:]]*["'`]?[^[:space:]"'`,;{}]{4}
+LIST
+)
 
 die() {
   echo "$*" >&2
@@ -80,7 +97,8 @@ post() {
   done | curl -sS --proto =https --max-time 30 -H 'Accept: application/json' -K - "$url"
 }
 
-# Prints the answer. Fails with 4 when there is nothing there, or no access.
+# Prints the answer. Fails with 4 when there is nothing there or no access, and
+# with 5 when the sign-in was ended on GitHub.
 api() {
   local answer code
   answer=$(printf 'header = "Authorization: Bearer %s"\n' "$TOKEN" |
@@ -89,7 +107,8 @@ api() {
   code=${answer##*$'\n'}
   case $code in
   200) printf '%s\n' "${answer%$'\n'*}" ;;
-  401) die "GitHub no longer accepts this sign-in. Run: omarchy suiplay config sign-in" ;;
+  401) return 5 ;;
+  301) die "Your GitHub name has changed. Run: omarchy suiplay config sign-out, then sign in again." ;;
   403 | 404) return 4 ;;
   *) die "GitHub answered with error $code. Try again later." ;;
   esac
@@ -120,11 +139,13 @@ load_account() {
   IFS=$'\t' read -r OWNER LOGIN TOKEN until refresh < <(jq -r '[.id, .login, .access, .access_until, .refresh] | @tsv' "$ACCOUNT")
   now=$(date +%s)
   if ((until < now + 300)); then
-    [[ -n $refresh ]] || return 1
     answer=$(post "$GITHUB/login/oauth/access_token" "client_id=$CLIENT_ID" grant_type=refresh_token "refresh_token=$refresh") ||
       die "GitHub cannot be reached. Nothing was changed."
     TOKEN=$(jq -r '.access_token // ""' <<<"$answer")
-    valid_token "$TOKEN" || return 1
+    if ! valid_token "$TOKEN"; then
+      exec {lock}>&-
+      return 1
+    fi
     keep_tokens "$answer" "$OWNER" "$LOGIN"
   fi
   exec {lock}>&-
@@ -137,8 +158,13 @@ need_account() {
 sign_in() {
   local answer code device wait until user id login
   if load_account; then
-    echo "Signed in as $LOGIN."
-    return
+    local result=0
+    api /user >/dev/null || result=$?
+    if ((result == 0)); then
+      echo "Signed in as $LOGIN."
+      return
+    fi
+    ((result == 5)) || exit 1
   fi
   answer=$(post "$GITHUB/login/device/code" "client_id=$CLIENT_ID") || die "GitHub cannot be reached. Check the Wi-Fi."
   IFS=$'\t' read -r code device wait until < <(jq -r '[.user_code, .device_code, .interval, .expires_in] | @tsv' <<<"$answer")
@@ -192,10 +218,22 @@ find_repo() {
     die "$LOGIN/$REPO is not in your own account. Nothing was sent."
   jq -e '.private == true' <<<"$repo" >/dev/null ||
     die "$LOGIN/$REPO is public. Make it private on GitHub first. Nothing was sent."
+  # The sign-in on this device should not reach the owner's other work.
+  local apps
+  apps=$(api "/user/installations?per_page=100") || return $?
+  if jq -e --arg app "$APP" --argjson owner "$OWNER" \
+    'any(.installations[]; .app_slug == $app and .account.id == $owner and .repository_selection != "selected")' <<<"$apps" >/dev/null; then
+    die "The app may use all your repositories. On github.com/settings/installations, open Omarchy-SuiPlay, pick \"Only select repositories\" and choose $REPO. Then start again."
+  fi
 }
 
+SIGNED_OUT="GitHub no longer accepts this sign-in. Run: omarchy suiplay config"
+
 need_repo() {
-  find_repo || die "No access to $LOGIN/$REPO. Run: omarchy suiplay config"
+  local result=0
+  find_repo || result=$?
+  ((result != 5)) || die "$SIGNED_OUT"
+  ((result == 0)) || die "No access to $LOGIN/$REPO. Run: omarchy suiplay config"
 }
 
 connect_repo() {
@@ -212,20 +250,26 @@ connect_repo() {
   echo "  Without a phone:  github.com/new  and  github.com/apps/$APP"
   echo "  This goes on by itself when both are done. Waiting..."
   hide_keyboard
-  until find_repo; do
+  local result
+  while :; do
+    result=0
+    find_repo || result=$?
+    ((result != 0)) || break
+    ((result != 5)) || die "$SIGNED_OUT"
     ((SECONDS < until)) || die "Nothing came from GitHub. Start again when you are ready."
     sleep 5
   done
   echo "  Connected to $LOGIN/$REPO."
 }
 
-run_git() {
+run_git() (
   # The user's own Git settings can hold a real address, another sign-in or hooks.
-  env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL -u GIT_CONFIG_COUNT -u GIT_CONFIG_PARAMETERS -u GIT_DIR -u GIT_INDEX_FILE \
-    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=$(realpath "$0") SUIPLAY_GIT_TOKEN=$TOKEN \
-    git -C "$COPY" -c credential.helper= -c core.hooksPath=/dev/null -c core.symlinks=false -c http.followRedirects=false \
+  unset GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_COMMITTER_NAME GIT_COMMITTER_EMAIL GIT_CONFIG_COUNT GIT_CONFIG_PARAMETERS GIT_DIR GIT_INDEX_FILE
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_TERMINAL_PROMPT=0 GIT_ASKPASS SUIPLAY_GIT_TOKEN=$TOKEN
+  GIT_ASKPASS=$(realpath "$0")
+  exec git -C "$COPY" -c credential.helper= -c core.hooksPath=/dev/null -c core.symlinks=false -c http.followRedirects=false \
     -c user.name="$LOGIN" -c user.email="$OWNER+$LOGIN@users.noreply.github.com" "$@"
-}
+)
 
 # A new copy each time, in memory, without files: they are read by name below.
 fetch() {
@@ -242,7 +286,7 @@ fetch() {
   run_git fetch -q --depth 1 origin HEAD || die "GitHub cannot be reached. Nothing was changed."
   HEAD=$(run_git rev-parse FETCH_HEAD)
   local file mode size
-  for file in "${FILES[@]}" theme packages; do
+  for file in "${FILES[@]}" theme packages device; do
     # Plain files only. A link could point at any file of this device.
     read -r mode _ _ size _ < <(run_git ls-tree -l "$HEAD" -- "$file") || continue
     [[ $mode == 100644 && $size -le $MAX_SIZE ]] || die "$file in the repository is not a normal settings file. Nothing was changed."
@@ -262,11 +306,12 @@ collect() {
     cat "$HOME/.local/state/omarchy/current/theme.name" >"$HERE/theme"
   fi
   pacman -Qqe >"$HERE/packages"
+  cat "$MODEL" >"$HERE/device" 2>/dev/null || echo unknown >"$HERE/device"
 }
 
 # diff_dirs OLD NEW: what changes, with control characters made visible.
 diff_dirs() {
-  (cd "$WORK" && git diff --no-index --no-color --no-ext-diff --no-prefix "$1" "$2" || true) | cat -v
+  (cd "$WORK" && git diff --no-index --text --no-color --no-ext-diff --no-prefix "$1" "$2" || true) | cat -v
 }
 
 # Files that exist in FROM and are different in TO.
@@ -329,7 +374,7 @@ TEXT
     echo "Everything is already on GitHub."
     return
   fi
-  run_git commit -q -m "Settings from $(cat /sys/class/dmi/id/product_name 2>/dev/null || echo Omarchy)"
+  run_git commit -q -m "Settings from $(<"$HERE/device")"
   # Without force: a change that arrived in the meantime is not lost.
   run_git push -q origin HEAD:refs/heads/"$(branch)" || die "GitHub did not take the settings. Nothing on this device changed."
   run_git rev-parse HEAD >"$LAST"
@@ -344,36 +389,43 @@ branch() {
 
 # Shows what the repository would change here, and applies it after a yes.
 review() {
-  local files file backup theme answer
+  local files file backup theme
   files=$(changed "$THERE" "$HERE")
+  # Another model has another screen, and a wrong setting leaves it black.
+  if ! cmp -s "$THERE/device" "$HERE/device" && grep -qx .config/hypr/monitors.lua <<<"$files"; then
+    files=$(grep -vx .config/hypr/monitors.lua <<<"$files" || true)
+    echo "The screen settings on GitHub are from another device, so they are left out."
+  fi
   if [[ -z $files ]]; then
     echo "$HEAD" >"$LAST"
     echo "This device already has the settings from GitHub."
     return
   fi
-  echo "The settings on GitHub would change these files here:"
-  sed 's/^/  /' <<<"$files"
-  while :; do
-    answer=$(choose "Use the settings from GitHub?" "Show the changes" "Use them" "Not now")
-    case $answer in
-    "Show"*)
-      while IFS= read -r file; do
-        if [[ -f $HERE/$file ]]; then diff_dirs "here/$file" "there/$file"; else diff_dirs /dev/null "there/$file"; fi
-      done <<<"$files"
-      echo
-      # On the desktop the question would cover the changes.
-      [[ -z ${WAYLAND_DISPLAY:-} ]] || read -rsn1 -p "Tap Enter on the keyboard when you have read them." || true
-      echo
-      ;;
-    "Use them") break ;;
-    *) echo "Nothing was changed."; return ;;
-    esac
-  done
+  while IFS= read -r file; do
+    [[ $file == theme || ! -L $HOME/$file ]] || die "$HOME/$file is a link. Nothing was changed."
+  done <<<"$files"
+
+  echo "The settings on GitHub would change this device like so:"
+  echo
+  while IFS= read -r file; do
+    if [[ -f $HERE/$file ]]; then diff_dirs "here/$file" "there/$file"; else diff_dirs /dev/null "there/$file"; fi
+  done <<<"$files"
+  echo
+  # On the desktop the question would cover the changes.
+  if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+    read -rsn1 -p "Scroll up to read them. Then tap Enter on the on-screen keyboard (RC button)." || true
+    echo
+  fi
+  if [[ $(choose "Use the settings from GitHub?" "Not now" "Use them") != "Use them" ]]; then
+    echo "Nothing was changed."
+    return
+  fi
 
   backup="$STATE/before-restore/$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$backup"
+  [[ ! -f $HERE/theme ]] || cp "$HERE/theme" "$backup/theme"
   while IFS= read -r file; do
     [[ $file != theme ]] || continue
-    [[ ! -L $HOME/$file ]] || die "$HOME/$file is a link. It was not changed."
     if [[ -f $HOME/$file ]]; then
       install -Dm600 "$HOME/$file" "$backup/$file"
     fi
@@ -407,25 +459,24 @@ restore() {
 }
 
 status() {
+  local files
   if ! load_account; then
     echo "Not signed in."
     return
   fi
   echo "Signed in as $LOGIN."
-  if ! find_repo; then
-    echo "No settings repository yet, or no access to it."
-    return
-  fi
+  need_repo
   echo "Repository: $LOGIN/$REPO, private."
   fetch
   collect
+  files=$({ changed "$HERE" "$THERE"; changed "$THERE" "$HERE"; } | sort -u)
   if [[ -z $HEAD ]]; then
     echo "Nothing was saved yet."
-  elif [[ -z $(changed "$HERE" "$THERE") ]]; then
+  elif [[ -z $files ]]; then
     echo "The settings here and on GitHub are the same."
   else
     echo "Different here and on GitHub:"
-    changed "$HERE" "$THERE" | sed 's/^/  /'
+    sed 's/^/  /' <<<"$files"
   fi
 }
 
@@ -453,6 +504,13 @@ setup() {
 ((EUID != 0)) || die "Run this as your normal user, not as root."
 case ${1:-setup} in
 setup) setup ;;
+app)
+  # Started from its icon: the window stays open for the result.
+  "$0" setup || true
+  echo
+  echo "You can close this window now."
+  read -rsn1 || true
+  ;;
 sign-in) sign_in ;;
 status) status ;;
 save) save ;;

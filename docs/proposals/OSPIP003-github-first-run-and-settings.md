@@ -1,6 +1,6 @@
 # OSPIP003: GitHub-first setup and a private settings repository
 
-Status: 31 December 2026. The GitHub App exists and `omarchy suiplay config` is built and tested without the device. Not used with a real account yet, and the first-run screens are not built. Needs a security review before anyone else uses it.
+Status: 31 December 2026. The GitHub App exists and `omarchy suiplay config` is built and tested without the device. Not used with a real account yet, and the first-run screens are not built. Reviewed for security on 31 December 2026 for the owner's own device. Before anyone else uses it, it needs a second review and the limit on app managers below.
 Depends on: OSPIP001, a working Omarchy on the device (wave 14)
 
 ## Summary
@@ -58,6 +58,8 @@ It is a list of allowed files, not a copy of the home folder with some files lef
 
 [Omarchy-SuiPlay](https://github.com/apps/omarchy-suiplay), owned by KovaForge, registered on 31 December 2026. Contents (read and write), and metadata (read), which GitHub always adds. Any account can install it. Sign-in by code is on, access expires, there is no webhook, and no secret or private key was made. Its client ID is in the command and is not a secret.
 
+**Whoever manages the app could make a private key for it, and then write to every settings repository that allows it.** Before other people use it: as few managers as possible, two-factor sign-in for all of them, and a line about it in the setup text.
+
 The registration form also has a permission to create repositories. It would save the owner the first tap, and it is left out: the app should not be able to do more than write to one repository.
 
 ## How the command works
@@ -71,8 +73,9 @@ The registration form also has a permission to create repositories. It would sav
 | `status`, `sign-out` | What is connected, and the end of it |
 
 - The sign-in is in `~/.local/state/omarchy-suiplay/github.json`, readable by its user only. Programs of the same user can read it, as with other command line tools.
-- It refuses a repository that is public, or that is not in the account that signed in.
-- The check for secrets knows names such as `password` and the usual shapes of keys. A password alone on a line, without a name, is not recognised.
+- It refuses a repository that is public, or that is not in the account that signed in, and it refuses to work while the app may use all of the owner's repositories.
+- The check for secrets knows names such as `password`, the usual shapes of keys, and sign-ins inside commands and addresses. A password alone on a line, without a name, is not recognised.
+- Screen settings that come from another model are left out at restore, because a wrong one leaves the screen black.
 - Nothing is saved or restored in the background.
 - The package list is saved and compared, and nothing is installed from it.
 

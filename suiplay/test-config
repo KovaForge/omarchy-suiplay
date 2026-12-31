@@ -30,9 +30,12 @@ case $url in
   elif [[ -e $T/denied ]]; then echo '{"error":"access_denied"}'
   elif [[ ! -e $T/asked ]]; then touch "$T/asked"; echo '{"error":"authorization_pending"}'
   else token ghu_aaaaaaaaaaaaaaaaaaaaaaaaaaaa; fi ;;
-*/user) printf '{"id":%s,"login":"owner"}\n200' "$(cat "$T/id")" ;;
+*/user) [[ ! -e $T/revoked || $input != *"$(cat "$T/revoked")"* ]] || { printf '{}\n401'; exit; }
+  printf '{"id":%s,"login":"owner"}\n200' "$(cat "$T/id")" ;;
+*/user/installations*) printf '{"installations":[{"app_slug":"omarchy-suiplay","account":{"id":42},"repository_selection":"%s"}]}\n200' "$(cat "$T/selection")" ;;
 */repos/owner/omarchy-suiplay-config)
-  if [[ -e $T/repo.json ]]; then cat "$T/repo.json"; printf '\n200'; else printf '{}\n404'; fi ;;
+  if [[ -e $T/revoked && $input == *"$(cat "$T/revoked")"* ]]; then printf '{}\n401'
+  elif [[ -e $T/repo.json ]]; then cat "$T/repo.json"; printf '\n200'; else printf '{}\n404'; fi ;;
 *) printf '{}\n500' ;;
 esac
 STUB
@@ -43,7 +46,7 @@ printf '#!/bin/bash\necho "$1" >>"$T/theme-set"\n' >"$tmp/bin/omarchy-theme-set"
 printf '#!/bin/bash\nexit 0\n' >"$tmp/bin/sleep"
 # Test runs as root in some containers, and the real address is GitHub's.
 sed -e "s|^GITHUB=.*|GITHUB=file://$tmp/git|" -e 's/((EUID != 0))/true/' \
-  "$ROOT/suiplay/packages/omarchy-suiplay/omarchy-suiplay-config" >"$tmp/bin/config"
+  -e "s|^MODEL=.*|MODEL=$tmp/model|" "$ROOT/suiplay/packages/omarchy-suiplay/omarchy-suiplay-config" >"$tmp/bin/config"
 chmod +x "$tmp"/bin/*
 export PATH="$tmp/bin:$PATH"
 
@@ -61,9 +64,11 @@ elsewhere() {
   (cd "$tmp/other" && eval "$1" && git add -A && git -c user.name=x -c user.email=x@x commit -q -m other && git push -q origin HEAD)
 }
 reset() {
-  rm -rf "$HOME" "$remote" "$tmp"/{repo.json,asked,denied,no-refresh,requests,arguments,theme-set}
+  rm -rf "$HOME" "$remote" "$tmp"/{repo.json,asked,denied,revoked,no-refresh,requests,arguments,theme-set}
   mkdir -p "$HOME/.config/hypr" "$HOME/.config/omarchy" "$(dirname "$theme")"
   echo 42 >"$tmp/id"
+  echo selected >"$tmp/selection"
+  echo SuiPlay0X1 >"$tmp/model"
   echo '{"bar": 1}' >"$HOME/.config/omarchy/shell.json"
   echo '-- mine' >"$HOME/.config/hypr/input.lua"
   echo tokyo-night >"$theme"
@@ -85,7 +90,7 @@ pass "sign-in works with a code and keeps the token private"
 
 config save >"$tmp/out"
 [[ $(on_github .config/hypr/input.lua) == "-- mine" && $(on_github theme) == tokyo-night && $(on_github packages) == *git* ]] || fail "save sends the settings"
-[[ $(git -C "$remote" ls-tree -r --name-only HEAD | sort | paste -sd ' ') == ".config/hypr/input.lua .config/omarchy/shell.json README.md packages theme" ]] ||
+[[ $(git -C "$remote" ls-tree -r --name-only HEAD | sort | paste -sd ' ') == ".config/hypr/input.lua .config/omarchy/shell.json README.md device packages theme" ]] ||
   fail "save sends nothing that is not on the list" "$(git -C "$remote" ls-tree -r --name-only HEAD)"
 [[ $(git -C "$remote" log -1 --format='%an %ae') == "owner 42+owner@users.noreply.github.com" ]] || fail "commits have no real address"
 config save >/dev/null
@@ -95,11 +100,14 @@ pass "save sends the listed files only, once"
 echo 'WIFI_PASSWORD="correct horse"' >>"$HOME/.config/hypr/input.lua"
 refused "a password stops the upload" save
 grep -q 'input.lua, line 2' "$tmp/out" && ! grep -q 'correct horse' "$tmp/out" || fail "the line is named, not shown" "$(<"$tmp/out")"
-for secret in '{"apiKey": "abcd1234"}' 'token = "abcd1234"' '["secret"] = "abcd1234"' 'psk=12345678' 'ghp_0123456789abcdefghij0123' '-----BEGIN OPENSSH PRIVATE KEY-----'; do
+for secret in '{"apiKey": "abcd1234"}' 'token = "abcd1234"' '["secret"] = "abcd1234"' 'psk=12345678' 'nmcli dev wifi connect Home password hunter2222' 'x --password hunter2' 'curl -u me:hunter2 x' \
+  'https://me:hunter2@example.org' 'Authorization: Bearer abcdefgh1234' 'WIFI_PWD=hunter2' 'glpat-abc' $'password\t= hunter2' 'ghp_0123456789abcdefghij0123' '-----BEGIN OPENSSH PRIVATE KEY-----'; do
   echo "$secret" >"$HOME/.config/hypr/input.lua"
   refused "stopped: $secret" save
 done
 [[ $(commits) == 1 ]] || fail "a stopped upload sends nothing"
+printf '%s\n' '-- python-flask-sqlalchemy-extension' '-- a token bucket' 'o.bind("SUPER + W", "Close window")' >"$HOME/.config/hypr/input.lua"
+config save >"$tmp/out" 2>&1 || fail "ordinary text is not taken for a password" "$(<"$tmp/out")"
 pass "passwords, tokens and keys are caught before the upload"
 
 echo '-- mine, newer' >"$HOME/.config/hypr/input.lua"
@@ -109,9 +117,13 @@ repo true 7
 refused "a repository of somebody else is refused" save
 repo true 42 renamed
 refused "a renamed repository is refused" save
+repo true 42
+echo all >"$tmp/selection"
+refused "access to all repositories is refused" save
+echo selected >"$tmp/selection"
 rm "$tmp/repo.json"
 refused "no access is reported" save
-[[ $(commits) == 1 ]] || fail "a refused repository gets nothing"
+[[ $(commits) == 2 ]] || fail "a refused repository gets nothing"
 pass "only the owner's own private repository gets the settings"
 
 repo true 42
@@ -119,14 +131,15 @@ elsewhere 'echo "-- theirs" >.config/hypr/input.lua; echo nord >theme; mkdir -p 
 vim" >packages'
 config save >"$tmp/out" 2>&1 <<<3
 [[ $(on_github .config/hypr/input.lua) == "-- theirs" ]] || fail "save does not overwrite another device's settings unasked"
-config restore >"$tmp/out" 2>&1 <<<3
+config restore >"$tmp/out" 2>&1 <<<1
 [[ $(<"$HOME/.config/hypr/input.lua") == "-- mine, newer" && ! -e $tmp/theme-set ]] || fail "nothing is applied without a yes"
 config restore >"$tmp/out" 2>&1 </dev/null
 [[ $(<"$HOME/.config/hypr/input.lua") == "-- mine, newer" ]] || fail "no answer is not a yes"
-config restore >"$tmp/out" 2>&1 <<<$'1\n2'
+config restore >"$tmp/out" 2>&1 <<<2
 grep -q '^+-- theirs' "$tmp/out" && grep -q '^--- mine, newer' "$tmp/out" || fail "the changes are shown" "$(<"$tmp/out")"
 [[ $(<"$HOME/.config/hypr/input.lua") == "-- theirs" && $(<"$tmp/theme-set") == nord && ! -e $HOME/.config/autostart ]] || fail "restore applies the listed files only"
 [[ $(cat "$HOME"/.local/state/omarchy-suiplay/before-restore/*/.config/hypr/input.lua) == "-- mine, newer" ]] || fail "the file from before is kept"
+[[ $(cat "$HOME"/.local/state/omarchy-suiplay/before-restore/*/theme) == tokyo-night ]] || fail "the theme from before is kept"
 grep -q 'not installed here: vim' "$tmp/out" || fail "missing packages are named" "$(<"$tmp/out")"
 pass "restore shows the changes, asks, and keeps the old files"
 
@@ -134,9 +147,19 @@ elsewhere 'rm .config/hypr/input.lua; ln -s /etc/passwd .config/hypr/input.lua'
 refused "a link in the repository is refused" restore
 elsewhere 'rm .config/hypr/input.lua; printf "\033[2Jhidden\n" >.config/hypr/input.lua; echo "../../evil" >theme'
 rm "$tmp/theme-set"
-config restore >"$tmp/out" 2>&1 <<<$'1\n2'
+config restore >"$tmp/out" 2>&1 <<<2
 grep -qF '^[[2Jhidden' "$tmp/out" || fail "control characters are made visible"
 [[ ! -e $tmp/theme-set ]] || fail "a theme that is not on this device is not set"
+elsewhere 'printf "os.execute(1)\0\n" >.config/hypr/input.lua; echo black >.config/hypr/monitors.lua; echo Laptop >device'
+config restore >"$tmp/out" 2>&1 <<<1
+grep -qF '+os.execute(1)^@' "$tmp/out" || fail "a file that looks binary is still shown" "$(<"$tmp/out")"
+! grep -q black "$tmp/out" && grep -q 'from another device' "$tmp/out" || fail "screen settings of another model are left out"
+config status | grep -q monitors.lua || fail "status names a file that is only on GitHub"
+ln -s /etc/hostname "$HOME/.config/hypr/bindings.lua"
+elsewhere 'echo new >.config/hypr/bindings.lua'
+refused "a linked file stops the restore before anything changes" restore
+grep -q hidden "$HOME/.config/hypr/input.lua" || fail "a stopped restore changes nothing"
+rm "$HOME/.config/hypr/bindings.lua"
 pass "links, hidden text and odd theme names from GitHub do nothing"
 
 jq '.access_until = 0' "$account" >"$tmp/old" && cp "$tmp/old" "$account"
@@ -145,6 +168,15 @@ config status >"$tmp/out"
 jq '.access_until = 0' "$account" >"$tmp/old" && cp "$tmp/old" "$account"
 touch "$tmp/no-refresh"
 refused "an ended sign-in is reported" save
+timeout 10 config setup >"$tmp/out" 2>&1 <<<3 || fail "setup signs in again after an ended sign-in" "$(<"$tmp/out")"
+grep -q ABCD-1234 "$tmp/out" || fail "an ended sign-in asks for a new code"
+echo "$access" >"$tmp/revoked"
+refused "a sign-in ended on GitHub is reported" save
+grep -q 'no longer accepts' "$tmp/out" || fail "the ended sign-in is named as the reason" "$(<"$tmp/out")"
+refused "a sign-in ended on GitHub asks for a new code" sign-in
+grep -q ABCD-1234 "$tmp/out" || fail "a sign-in ended on GitHub asks for a new code" "$(<"$tmp/out")"
+rm "$tmp/revoked"
+jq '.access_until = 0' "$account" >"$tmp/old" && cp "$tmp/old" "$account"
 echo 43 >"$tmp/id"
 refused "another account does not take the device over" sign-in
 grep -q 'another GitHub account' "$tmp/out" || fail "the other account is named as the reason" "$(<"$tmp/out")"
