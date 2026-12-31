@@ -1,20 +1,31 @@
-name: SuiPlay install
+name: SuiPlay
 
-# Runs the SuiPlay0X1 install, undo and backup commands against a disk image
-# with GameOS's partitions. Mounting one needs root, so it is done here.
+# Runs the SuiPlay0X1 tests: the setup and start commands against stand-ins, and
+# the install, undo and backup commands against a disk image with GameOS's
+# partitions. Mounting one needs root, so it is done here.
 
 on:
   push:
     branches: [quattro]
-    paths: ["suiplay/install/**", ".github/workflows/suiplay-install.yml"]
+    paths: ["suiplay/**", ".github/workflows/suiplay-install.yml"]
   pull_request:
-    paths: ["suiplay/install/**", ".github/workflows/suiplay-install.yml"]
+    paths: ["suiplay/**", ".github/workflows/suiplay-install.yml"]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  commands:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - run: suiplay/test
+      - run: suiplay/test-default
+
   disk-image:
     runs-on: ubuntu-26.04
     timeout-minutes: 10

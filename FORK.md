@@ -5,7 +5,8 @@ Omarchy-SuiPlay is stock [Omarchy](https://github.com/omacom/omarchy) plus suppo
 | Path | What it is |
 | --- | --- |
 | `suiplay/` | Packages and tools for the device ([guide](suiplay/README.md)) |
-| `.github/workflows/suiplay-install.yml` | Runs the install test on a disk image. `actions.lock` has one entry more for it |
+| `.github/workflows/suiplay-install.yml` | Runs the tests in `suiplay/`, one of them on a disk image. `actions.lock` has one entry more for it |
+| `.github/workflows/test.yml` | Uses Omarchy's own runners only in Omarchy's repository. A fork cannot reach them, and its checks never started |
 | `docs/HARDWARE.md` | What the device contains and how each part is supported |
 | `docs/proposals/OSPIP*` | The plans, reviews and progress |
 
