@@ -21,7 +21,8 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 - **Workaround, not a fix:** from `omarchy-suiplay` 0.1.0-7, on this device `omarchy-brightness-display off` dims the backlight to 1% and leaves the panel powered. Locking and waking go through that command. The earlier level comes back on touch, a key that reaches the lock screen, Quick Access, RC, unlocking, or the next start of the desktop. The controller's buttons and sticks do not bring it back.
 - **Not covered:** sleep, which powers the panel down by itself, and anything that runs `hyprctl` dpms directly. An Omarchy update that changes `omarchy-brightness-display` leaves the patch out and says so in the update output. Check that before updating: without it, locking switches the panel off again.
 - **A hint, not proof:** GameOS's log shows one sleep in January 2026 that never woke. The next start reported an uncorrected hardware error (reset reason `0x08000800`, data fabric sync flood). 235 of 245 GameOS sleeps woke.
-- **Next step:** the same 75 minute locked test with the panel dimmed and powered.
+- **The workaround held in the long test.** 0.1.0-7 was installed without a restart, then the device was locked from 04:30 to 05:46, 76 minutes, with the panel powered and dimmed. It was unlocked by simulated taps, the brightness came back, and the boot ID was the same at both ends. Crash detectors and the recorder were on. This shows that a dimmed lock does not stop the device, not why switching the panel on does.
+- **Not tested:** real fingers, hardware buttons on the lock screen, sleep, battery power, and a restart while dimmed.
 
 ## 31 December 2026, night: keyboard and unlocking by touch
 
