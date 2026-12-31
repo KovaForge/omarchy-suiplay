@@ -28,9 +28,9 @@ the device. OSP fixes that properly, not with a workaround:
   controller. Web games, native games, and Windows games through
   Proton.
 - **Internet in the first minute.** First run starts with QR Wi-Fi
-  provisioning from your phone, then account creation with optional
-  GitHub sign-in that imports your SSH keys, so game push works
-  immediately. No typing passwords with a controller.
+  provisioning from your phone. Then you sign in with GitHub, which
+  creates your user and imports your SSH keys, so game push works
+  immediately. A local account works too. No typing passwords with a controller.
 - **Safe to install.** Installed over SSH, beside GameOS, in its own
   btrfs subvolumes. No partition is changed, GameOS stays the default,
   and a failed start goes back to it. A backup is made and checked
@@ -47,6 +47,8 @@ Proposals:
   pre-flight checklist
 - [OSPIP002: Game onboarding](docs/proposals/OSPIP002-game-onboarding.md),
   the `game.yaml` manifest and `oma-push` deploy tool
+- [OSPIP003: GitHub-first setup](docs/proposals/OSPIP003-github-first-run-and-settings.md),
+  sign in with GitHub, with a private repository for your settings
 
 ## SuiPlay0X1 hardware
 
