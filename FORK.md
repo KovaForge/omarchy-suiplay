@@ -21,7 +21,7 @@ A device gets Omarchy itself from Omarchy's own packages, so a change to `bin/`,
 | Three small shell patches: lock screen, panels, notifications | This fork | Added when the package is installed, and only to the exact files of Omarchy 4.6.3 | Omarchy's shell works by touch, or Qt asks for the keyboard again after a wrong password |
 | Rule that shows the keyboard above the lock screen | Omamobile, `phone.lua` | Nothing | Omarchy has an on-screen keyboard |
 | Keyboard layout `us_wide.yaml` | squeekboard 1.43.1 (GPL-3.0) | A comma instead of the key that opens the keyboard settings | squeekboard can hide that key |
-| Map of the four extra buttons | InputPlumber 0.85.0, `ayaneo_type7.yaml` (GPL-3.0) | Quick Access is the key F24 instead of Guide and A | Never, unless Omarchy wants another button |
+| Map of the four extra buttons | InputPlumber 0.85.0, `ayaneo_type7.yaml` (GPL-3.0) | Quick Access is the key F24 instead of Guide and A, and RC the key F22 instead of a pad button | Never, unless Omarchy wants another button |
 
 ## Could go upstream
 

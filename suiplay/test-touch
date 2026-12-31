@@ -64,5 +64,12 @@ changed=$(grep '^[-+] ' "$package/lock-keyboard.patch" | grep -v '^+ *//' | tr -
 [[ $changed == "- enabled: root.inputEnabled && !root.authenticatingPassword
 - readOnly: root.authenticatingPassword
 + enabled: root.inputEnabled" ]] || fail "the lock screen patch only keeps the password field on" "$changed"
+# Two buttons work on the lock screen, and neither may start anything else there.
+[[ $(grep -c 'locked = true' "$package/hypr.lua") == 2 ]] || fail "only two buttons work on the lock screen"
+for button in F22:200 F24:202; do
+  grep -q "      keyboard: Key${button%:*}\$" "$package/omarchy-suiplay-buttons.yaml" && grep -q "code:${button#*:}\"" "$package/hypr.lua" ||
+    fail "${button%:*} is sent and bound"
+done
+pass "the menu and keyboard buttons are sent and bound"
 ! grep -q 'show_prefs' "$package/us_wide.yaml" || fail "the keyboard has no key that opens a menu"
 pass "only the keyboard is above the lock screen, which only keeps its field on"

@@ -90,7 +90,7 @@ Measured on Omarchy on 31 December 2026 with InputPlumber 0.85.0 and the profile
 | Right stick | Axes 3 and 4, up is negative | Axes 2 and 3, up is negative |
 | Sui button | 316 `BTN_MODE` (Guide) | 16 |
 | LC | 710 | Not visible |
-| RC | 708 | Not visible |
+| RC | Not on the pad. Key 192 `KEY_F22` on `InputPlumber Keyboard` | Not on the pad |
 | Quick Access | Not on the pad. Key 194 `KEY_F24` on `InputPlumber Keyboard` | Not on the pad |
 
 X and Y look swapped by name: the kernel calls 307 "north" and 308 "west", but on an Xbox pad they are X and Y.
@@ -102,11 +102,12 @@ They are not part of the pad. The firmware sends them as keys on the AT keyboard
 | Button | Key from the firmware | InputPlumber's own map | On Omarchy-SuiPlay |
 | --- | --- | --- | --- |
 | LC | F21 | Extra pad button | The same. Omarchy does nothing with it |
-| RC | F22 | Extra pad button | The same. Omarchy does nothing with it |
+| RC | F22 | Extra pad button | F22, which shows or hides the on-screen keyboard, also on the lock screen. **Not tried on the device yet** |
 | Sui button | F23 | Guide | The same. InputPlumber calls it Aya Space |
 | Quick Access | F24 | Guide and A together | F24, which opens and closes the Omarchy menu |
 
 - Guide and A together also pressed A in whatever was open. `omarchy-suiplay-buttons.yaml` corrects that, and `hypr.lua` binds the key (`code:202`, which is 194 plus 8).
+- **The D-pad and A do not work in the menu yet.** The menu knows arrows, Enter and Escape, and InputPlumber can switch the pad to those while the menu is open. But InputPlumber 0.85.0 does not let go of a held key when the profile changes (`schedule_clear_state` does nothing for its keyboard), so choosing with A could leave Enter pressed. Read in its code, not reproduced.
 - GameOS renames the four to F15 to F18 with a file of its own (`59-sui.hwdb`), which is why they look like F15 to F18 there.
 - **Do not copy GameOS's controller profile to Omarchy.** It expects the renamed buttons, so without GameOS's extra file all four would stop working. InputPlumber's own SuiPlay0X1 profile (checked in 0.85.0 and its main branch) expects F21 to F24, and is right.
 
@@ -120,7 +121,7 @@ Read from the settings, **not pressed yet**.
 ### For games and other programs
 
 - Native programs can use every button in the table. A web page cannot use LC, RC or Quick Access.
-- Leave Quick Access alone: the desktop takes it for the menu.
+- Leave Quick Access and RC alone: the desktop takes them for the menu and the on-screen keyboard.
 - While InputPlumber restarts, the pad disappears, programs see the original Xbox 360 pad for a moment, and then a new Elite pad. A game has to cope with a pad that is replaced.
 
 ### How it was tested

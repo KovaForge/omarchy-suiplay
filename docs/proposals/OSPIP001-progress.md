@@ -27,10 +27,11 @@ Tested by simulated taps on a hidden 960x600 desktop, with the device's Hyprland
 | Three wrong passwords, then the right one | Works. Before the lock screen patch, one wrong password left no keyboard and no way in |
 | Keyboard program stopped while locked, and started again | Stays locked, and the keyboard comes back |
 | Quick Access command while locked | Brings the keyboard back, and does not open the menu |
+| RC command, on the desktop and while locked | Shows and hides the keyboard. The lock holds |
 | Wi-Fi password in the panel | Typed whole. The panel stays above the keyboard |
 | Menu forward, back and close; notification swipe | Work |
 
-- **Not tested:** real fingers, the Quick Access button itself on the lock screen, the service under systemd, and the keyboard after sleep.
+- **Not tested:** real fingers, the RC button, the Quick Access button on the lock screen, the service under systemd, and the keyboard after sleep.
 - **Rotation:** `touchdevice.transform` turns the touch device itself, so the lock screen and the keyboard get the same turn as the desktop. From Hyprland's code, not tried on the device.
 - **Changed on this device only:** fcitx5 does not start, because one session can have only one input method. Languages that need it cannot be typed.
 
