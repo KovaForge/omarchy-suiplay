@@ -1,0 +1,8 @@
+#!/bin/bash
+
+# omarchy:summary=Detect whether the computer is a SuiPlay0X1 handheld.
+
+dmi=${OMARCHY_DMI_PATH:-/sys/class/dmi/id}
+
+[[ $(cat "$dmi/sys_vendor" 2>/dev/null) == "Mysten Labs, Inc." ]] &&
+  [[ $(cat "$dmi/product_name" 2>/dev/null) == "SuiPlay0X1" ]]
