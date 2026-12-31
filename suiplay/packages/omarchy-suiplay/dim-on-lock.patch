@@ -1,0 +1,21 @@
+--- a/bin/omarchy-brightness-display
++++ b/bin/omarchy-brightness-display
+@@ -97,10 +97,18 @@
+ 
+ # The battery service counts screen-on time for the power panel's usage history.
+ if [[ $step == "off" ]]; then
++  # SuiPlay0X1: the panel stays powered and is only dimmed.
++  if omarchy-hw-suiplay; then
++    omarchy-suiplay-dim dim
++    exit 0
++  fi
+   omarchy-shell -q battery screen off >/dev/null 2>&1 &
+   hyprctl dispatch 'hl.dsp.dpms({ action = "disable" })' >/dev/null 2>&1
+   exit 0
+ elif [[ $step == "on" ]]; then
++  if omarchy-hw-suiplay; then
++    omarchy-suiplay-dim restore
++  fi
+   omarchy-shell -q battery screen on >/dev/null 2>&1 &
+   # Skip the dispatch when every active display is already lit: a redundant
+   # DPMS enable right after system resume forces another modeset, which blanks

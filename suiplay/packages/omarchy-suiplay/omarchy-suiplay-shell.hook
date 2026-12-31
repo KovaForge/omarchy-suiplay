@@ -6,6 +6,6 @@ Target = omarchy
 Target = omarchy-suiplay
 
 [Action]
-Description = Making Omarchy's panels work by touch...
+Description = Fitting Omarchy to the SuiPlay0X1...
 When = PostTransaction
 Exec = /usr/bin/omarchy-suiplay-shell apply

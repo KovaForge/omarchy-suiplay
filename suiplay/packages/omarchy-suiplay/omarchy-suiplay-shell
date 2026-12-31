@@ -1,22 +1,25 @@
 #!/bin/bash
 
-# omarchy:summary=Make Omarchy's panels and notifications work by touch, or undo it
+# omarchy:summary=Fit Omarchy's shell and screen blanking to the SuiPlay0X1, or undo it
 # omarchy:args=<apply|remove|status>
 # omarchy:hidden=true
 
-# Three small patches for Omarchy's own shell, until Omarchy has its own fixes.
+# Small patches for Omarchy's own files, until Omarchy has its own fixes: three
+# for touch in the shell, and one that dims the panel instead of switching it off.
 # A patch goes in only when the file is exactly the one it was made for: after an
 # Omarchy update that changed it, the stock file stays and this says so.
 
 set -euo pipefail
 
 shell=${OMARCHY_SUIPLAY_SHELL:-/usr/share/omarchy/shell}
+bin=${OMARCHY_SUIPLAY_BIN:-/usr/bin}
 patches=${OMARCHY_SUIPLAY_PATCHES:-/usr/share/omarchy-suiplay/patches}
 # Patch, file, and the file's checksum in Omarchy 4.6.3
 known=(
-  "lock-keyboard plugins/lock/LockView.qml 24b0833d34db9e6b21dc83460c31ddd011f7ac7ae2ddf8257d03e641bfb929bd"
-  "panel-keyboard Ui/KeyboardPanel.qml 083480613764e8342c254cfab8a4efd7e882b835e3b3717292b96e79989fda82"
-  "notification-swipe plugins/notifications/Toast.qml ff642d710e740de9ba6a2bd601b6319afa44d04f3af21c8dcc580e00b6f690aa"
+  "lock-keyboard $shell/plugins/lock/LockView.qml 24b0833d34db9e6b21dc83460c31ddd011f7ac7ae2ddf8257d03e641bfb929bd"
+  "panel-keyboard $shell/Ui/KeyboardPanel.qml 083480613764e8342c254cfab8a4efd7e882b835e3b3717292b96e79989fda82"
+  "notification-swipe $shell/plugins/notifications/Toast.qml ff642d710e740de9ba6a2bd601b6319afa44d04f3af21c8dcc580e00b6f690aa"
+  "dim-on-lock $bin/omarchy-brightness-display f55f1b10bec427b5ab8ef45befe9c81504dd3f7078c9dac7f953094043dd6c22"
 )
 
 work=$(mktemp -d)
@@ -38,7 +41,7 @@ find_state() {
 
 # In one step, so the shell never reads half a file.
 replace() {
-  install -m 644 "$work/$1" "$2.suiplay-new"
+  install -m "$(stat -c %a "$2")" "$work/$1" "$2.suiplay-new"
   mv -f "$2.suiplay-new" "$2"
 }
 
@@ -48,8 +51,7 @@ action=${1:-}
 [[ $action != apply ]] || omarchy-hw-suiplay || exit 0
 
 for entry in "${known[@]}"; do
-  read -r patch name sum <<<"$entry"
-  file=$shell/$name
+  read -r patch file sum <<<"$entry"
   find_state "$patch" "$file" "$sum"
   case $action:$state in
   apply:stock)
@@ -62,7 +64,7 @@ for entry in "${known[@]}"; do
     echo "$patch: removed"
     ;;
   apply:unknown)
-    echo "$patch: not added, because this Omarchy version changed $name. Update omarchy-suiplay." >&2
+    echo "$patch: not added, because this Omarchy version changed $file. Update omarchy-suiplay." >&2
     ;;
   status:*) echo "$patch: $state" ;;
   esac

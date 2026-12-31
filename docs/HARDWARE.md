@@ -27,8 +27,8 @@ It is a rebranded AYANEO 2S with a different BIOS.
 | Device | Driver on GameOS | In Omarchy's kernel | To do |
 | --- | --- | --- | --- |
 | Ryzen 7 7840U | `amd-pstate-epp`, `k10temp`, `amd_pmc` | Present | None |
-| Radeon 780M (Phoenix1), 512MB set aside, up to 8.0GB more from normal memory | `amdgpu` | Present | One session stopped as the screen came back on, cause unknown. Not repeated in a [test](proposals/OSPIP001-progress.md#the-screen-test) |
-| Panel, 1200x1920 portrait, 60Hz | `amdgpu`, backlight `amdgpu_bl1` | Present | Rotation, packaged |
+| Radeon 780M (Phoenix1), 512MB set aside, up to 8.0GB more from normal memory | `amdgpu` | Present | Two sessions stopped as the panel was switched back on, cause unknown. See the [test](proposals/OSPIP001-progress.md#the-screen-test) |
+| Panel, 1200x1920 portrait, 60Hz | `amdgpu`, backlight `amdgpu_bl1` | Present | Rotation, packaged. Locking dims it to 1% and does not switch it off (workaround) |
 | Touchscreen, Goodix `GDIX1002` | `goodix_ts` | Works, ten taps by hand on 31 December 2026 | None |
 | Built-in controller, USB `045e:028e` | `xpad` | Works, every button by hand on 31 December 2026 | Test after sleep |
 | Four extra buttons and volume, on the AT keyboard | `atkbd` | Built in, the four buttons work | Test volume |
