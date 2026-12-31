@@ -94,7 +94,7 @@ find_drive() {
   [[ $root_device != *"[/@"* ]] || die "Omarchy is running. Start GameOS first"
   root_device=${root_device%%\[*}
   root_uuid=$(blkid -s UUID -o value "$root_device")
-  drive=$(lsblk -ndo PKNAME "$root_device")
+  drive=$(lsblk -ndro PKNAME "$root_device")
   [[ -n $drive && -n $root_uuid ]] || die "the drive behind $root_device was not found"
 
   drive=/dev/$drive
@@ -103,7 +103,7 @@ find_drive() {
   done < <(lsblk -nrpo NAME,FSTYPE,PARTTYPE "$drive")
   ((${#found[@]} == 1)) || die "expected one EFI partition on $drive, found ${#found[@]}"
   efi_device=${found[0]}
-  efi_part=$(lsblk -ndo PARTN "$efi_device")
+  efi_part=$(lsblk -ndro PARTN "$efi_device")
   efi_uuid=$(blkid -s UUID -o value "$efi_device")
   efi_partuuid=$(blkid -s PARTUUID -o value "$efi_device")
   [[ -n $efi_part && -n $efi_uuid && -n $efi_partuuid ]] || die "the EFI partition could not be read"
