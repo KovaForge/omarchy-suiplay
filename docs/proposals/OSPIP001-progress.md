@@ -38,7 +38,7 @@ Tested by simulated taps on a hidden 960x600 desktop, with the device's Hyprland
 ## 31 December 2026, night: Omarchy is the default
 
 - **State of the device:** Omarchy runs and is the default. GameOS is first in the boot order, and Omarchy books its own next start.
-- **Next step:** find out why the first session stopped (below), then wave 7.
+- **Next step:** the planned screen test below, then wave 7.
 
 | Step | Result |
 | --- | --- |
@@ -48,9 +48,35 @@ Tested by simulated taps on a hidden 960x600 desktop, with the device's Hyprland
 | After 3 minutes of desktop | BootNext 0001 again, GameOS still first |
 | Tests | `suiplay/test-default`, 11 checks against stand-ins for the firmware and systemd |
 
-- **The first session stopped without a shutdown.** After 80 minutes its log ends in the middle of normal messages, with no shutdown, sleep or kernel error. At about that moment a command over SSH switched the screen back on after the idle lock had turned it off. A freeze while the screen came back fits this, but it is not proven: holding the power button leaves the same log. Do not repeat that command before there is a way to catch the cause.
+- **The first session stopped without a shutdown.** Likely a freeze as the screen came back on, not proven. See [below](#why-the-first-session-stopped). Do not repeat that command before there is a way to catch the cause.
 - **Not tested:** waking the screen by touch after it has gone off, sleep, a desktop that fails on the device, and `restart-gameos` and `gameos` on the device.
 - **Still in the log:** one USB port (`usb2-port1`) reports "Cannot enable" every 4 seconds.
+
+### Why the first session stopped
+
+Read from the logs on 31 December 2026, nothing changed on the device. Times are UTC+8.
+
+| Time | What happened |
+| --- | --- |
+| 19:20:51 | The screen is off and the session locked |
+| 19:21:03 | Last line that reached the drive |
+| 19:21:19 | `hyprctl dpms on` over SSH. Hyprland answers `ok` |
+| About 19:21:21 | The next output of the same command was due. It never came |
+| 19:43:41 | Next start of Omarchy: the journal was not closed cleanly |
+
+- **Proven:** the device was alive when the command arrived, 16 seconds after the last saved line, and the shutdown was not clean.
+- **Likely:** a kernel or graphics driver freeze as the panel powered up. The timing is the only evidence.
+- **Also possible:** a held power button that cut the power in those 2 seconds.
+- **Ruled out or unlikely:** panel self refresh (the panel has none), the USB port message (it also runs through sessions that did not stop), and a crash of Hyprland alone (the network went too).
+- **Coffee mode does not avoid it.** The lock screen turns the display off after 5 seconds without input, and the next touch or key turns it on again the same way (`shell/plugins/lock/Service.qml`, `default/hypr/input.lua`). Do not lock the device until this is tested. Read in the code, not tried.
+
+**To catch it, not set up yet.** One planned test with the owner there and nothing open:
+
+1. Note the boot order. Add the boot option `efi_pstore.pstore_disable=0`, which lets the kernel save a crash in the firmware's memory, and restart.
+2. Set `kernel.nmi_watchdog`, `kernel.hardlockup_panic`, `kernel.softlockup_panic` and `kernel.panic_on_oops` to 1 and `kernel.panic` to 10, until the next restart.
+3. Let the screen go off, wake it once, then read `/sys/fs/pstore` as root and check the boot order.
+
+To undo, remove the boot option, delete any saved crash record and restart. A complete hardware lockup saves nothing, so an empty result points that way.
 
 ## 31 December 2026, evening: first start on the device
 

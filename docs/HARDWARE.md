@@ -27,7 +27,7 @@ It is a rebranded AYANEO 2S with a different BIOS.
 | Device | Driver on GameOS | In Omarchy's kernel | To do |
 | --- | --- | --- | --- |
 | Ryzen 7 7840U | `amd-pstate-epp`, `k10temp`, `amd_pmc` | Present | None |
-| Radeon 780M (Phoenix1) | `amdgpu` | Present | Check in the trial |
+| Radeon 780M (Phoenix1), 512MB set aside, up to 8.0GB more from normal memory | `amdgpu` | Present | Freeze when the screen comes back on, likely but not proven. See [progress](proposals/OSPIP001-progress.md) |
 | Panel, 1200x1920 portrait, 60Hz | `amdgpu`, backlight `amdgpu_bl1` | Present | Rotation, packaged |
 | Touchscreen, Goodix `GDIX1002` | `goodix_ts` | Works, ten taps by hand on 31 December 2026 | None |
 | Built-in controller, USB `045e:028e` | `xpad` | Works, every button by hand on 31 December 2026 | Test after sleep |
@@ -56,7 +56,7 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 ## Controller, buttons and motion
 
 - The built-in controller is a USB **Xbox 360 pad** on internal port 1-4, driven by `xpad`. `hid_nintendo` is loaded on GameOS but drives nothing. InputPlumber turns the pad into an Xbox Elite pad.
-- InputPlumber starts by itself on this device, through its own udev rule. It hides the original pad (its device node has no permissions), so programs see only the Elite pad.
+- InputPlumber starts by itself on this device, through its own udev rule. It hides the original pad's evdev node (no permissions), so programs that use evdev or SDL3 see only the Elite pad. The old joystick files are not hidden: `/dev/input/js0` is the original and `js1` the Elite pad, and an ordinary user can read both (31 December 2026).
 - InputPlumber's profile is wrong about one thing: it looks for a BMI0160 or bmi260 motion sensor, and this device has a `bmi323`. The profile in `suiplay/` corrects that and uses GameOS's mounting directions for the sensor.
 
 ### Where each button is

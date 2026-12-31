@@ -35,7 +35,7 @@ These are what a game needs to count as onboarded. Any engine or language is fin
 - A native Linux program for x86-64. No browser and no Windows build through Proton.
 - It needs no processor newer than `x86-64-v3`.
 - It brings or declares every library it needs. Steam, gamescope, GameMode, MangoHud, Flatpak and FUSE 2 were not installed on the test device.
-- It does not need root, change system settings or write outside the user's home folder while playing.
+- It does not need root, change system settings or write outside the user's home folder while playing, except temporary files in `$XDG_RUNTIME_DIR` and `/tmp`.
 
 **Screen**
 
@@ -57,6 +57,7 @@ These are what a game needs to count as onboarded. Any engine or language is fin
 - Keeps the screen awake during play.
 - Saves without being asked and survives sleep.
 - A one-player game starts and plays with no network.
+- When its window is closed or it receives `SIGTERM`, it saves and leaves within 2 seconds. Omarchy waits no longer at shutdown.
 - Leaving ends every process it started, and a second start does not run a second copy on the same save.
 
 **Installing**
@@ -155,7 +156,7 @@ A game is onboarded when all of these have been seen on a SuiPlay, with the date
 7. Six minutes of pad-only play brings no screensaver and no lock.
 8. After sleep and wake it is paused or carries on, with sound and controls.
 9. It starts with Wi-Fi off.
-10. Ten minutes of its heaviest play on battery hold a steady 60 frames per second, or an even locked 30, at default settings. The same holds on the charger.
+10. Ten minutes of its heaviest play on battery hold a steady 60 frames per second, or an even locked 30, at default settings. Steady means at least 99% of frames on time and none over 100 ms. The same holds on the charger.
 11. Leaving from the pause menu leaves no process behind.
 12. A save survives a push of a newer build.
 
