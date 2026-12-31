@@ -1,225 +1,137 @@
 # OSPIP002: Onboarding KovaForge games onto omarchy-suiplay
 
-Status: Draft
+Status: Reviewed 31 December 2026 ([review](OSPIP001-review-opus.md))
 Date: 31 December 2026
-Depends on: OSPIP001 (Omarchy on the SuiPlay0X1)
-Games: github.com/orgs/kovaforge-games
+Depends on: OSPIP001 phase 3, a working Omarchy on the device
 
 ## Summary
 
-Make adding a KovaForge game to the SuiPlay a one-file, one-command job.
-Each game repo carries a small manifest, `game.yaml`. One command,
-`oma-push`, builds the game, rsyncs it to the device over SSH,
-registers it in the gaming session and the Omarchy launcher, and
-it is playable with the controller. No keyboard, no manual steps
-on the device, no per-game packaging work in this fork.
+Make adding a KovaForge game to the SuiPlay a one-file, one-command job. Each game repo carries a small manifest, `game.yaml`. One command, `oma-push`, builds the game, copies it to the device over SSH and adds it to the gaming session and the Omarchy launcher.
 
-The games are web games (TypeScript, three.js, Vite, one Blood core
-compiled to WebAssembly), so onboarding is about static builds, a
-kiosk runtime, and controller input, not native binaries or Proton.
+The games are web games, so this is about static builds, a full-screen browser and controller input, not native packages or Proton.
 
 ## The games today
 
-| Repo | Build | Notes |
-| --- | --- | --- |
-| g001 | `npm run build`, Vite plus a `tsx` server | |
-| g002 | TypeScript | |
-| g003 | `./build.sh` | |
-| g004 | Vite | |
-| g005 | `npm run build` | |
-| g006 | `npm run build`, plus server | |
-| g007 | `npm run build`, Blood core to wasm | |
+Games are listed by number because this repo is public and most of the game repos are not. Checked in source on 31 December 2026. No game has been run on the device.
 
-Several games already build for a `/games/g00N/` base path and deploy
-to Cloudflare with wrangler. The device build is the same static
-output with a local base path, so onboarding reuses the existing build
-instead of inventing a second one.
+| Game | Reads a controller | Extra needs |
+| --- | --- | --- |
+| g001 | Yes | Multiplayer server for some features |
+| g002 | Yes | Multiplayer server for some features |
+| g003 | No | |
+| g004 | Yes | |
+| g005 | Yes | Heavy 3D |
+| g006 | Yes | Shared-world server, heavy 3D |
+| g007 | No | WebAssembly core |
+
+Reading a controller is not the same as being playable without a keyboard. Menus, text entry and invite screens need checking in each game. No game has a build for the device yet.
 
 ## Design
 
-### 1. The manifest: game.yaml
+### The manifest
 
-One file at the repo root, the only onboarding artifact a game author
-writes:
+One file at the root of the game repo, and the only one a game author writes:
 
 ```yaml
+id: g004
 name: Example Game
-id: g007
-entry: index.html
 build: npm run build:device
 output: dist-device
-input: gamepad
+entry: index.html
 artwork: assets/cover.png
+input: gamepad
 server: none
 ```
 
-Fields:
+- `id`: a permanent short name, lowercase letters, digits and hyphens only. `oma-push` rejects anything else, because the id becomes a folder name on the device.
+- `build`: the command that runs on the development machine. `build:device` produces a static build with relative paths.
+- `output`: the only folder that is copied. `oma-push` stops if it is missing or empty.
+- `input`: `gamepad`, or `keyboard` with an `inputplumber.yaml` key mapping in the game repo. Real controller support in the game is always preferred.
+- `server`: `none`, or the address of a hosted server the game already uses.
 
-- `name`, `id`: launcher display name and stable slug. The id matches
-  the existing `g00N` numbering.
-- `entry`: file the kiosk opens, relative to the output folder.
-- `build`: command run on the development machine. Convention is a
-  `build:device` npm script that produces a self-contained static
-  build with relative asset paths, so it works from `file://` or a
-  local server without a base-path rewrite.
-- `output`: folder that gets rsynced, nothing else ships.
-- `input`: `gamepad` if the game reads the Gamepad API, `keyboard` if
-  it needs an InputPlumber key-mapping profile, `touch` if it is
-  touch-first. Profiles live in the game repo as
-  `inputplumber.yaml` when `input: keyboard`.
-- `artwork`: cover image for the launcher grid.
-- `server`: `none`, `local` (oma-push also ships and starts the
-  game's server on the device, for g001 and g006 style multiplayer),
-  or a URL for a hosted backend the game already talks to.
+`game.yaml` is not the same as GameOS's `gameinfo.yaml`, which needs `name`, `executable`, `os` and `runtime`. If a game ever has to run on GameOS, `oma-push` can generate that file.
 
-The manifest is deliberately close to GameOS's `gameinfo.yaml`, so a
-game onboarded here can also be sideloaded onto stock GameOS during
-the transition, and vice versa.
-
-### 2. oma-push
-
-Run from the development machine, in or pointing at a game repo:
+### Folders on the device
 
 ```
-oma-push ~/Work/kovaforge-games/g007
-oma-push --all
-oma-push g007 --run
+~/Games/<id>/
+  app/           the build, replaced on every push
+  profile/       saves and settings, never touched by a push
+  version.json   commit and build time
 ```
 
-It does:
+Only `app/` is synced with `--delete`. The profile and the version file sit outside it, so a push cannot remove a save.
 
-1. Read `game.yaml`, run the build command, fail loudly if the build
-   fails. Nothing is pushed from a broken build.
-2. rsync `output/` to `~/Games/<id>/` on the device over SSH,
-   incremental with `--delete`, so updates push only changed files
-   and removed assets do not linger.
-3. Register the game: a Steam non-Steam shortcut for the gaming
-   session grid, a desktop entry for the Omarchy launcher, artwork
-   copied to both. Registration is idempotent, re-pushing updates in
-   place.
-4. If `server: local`, install or update the game's systemd user
-   service on the device and restart it.
-5. Stamp `~/Games/<id>/.oma-version` with the git commit and build
-   time, so the device can always answer "which build is this".
-6. `--run` launches the game on the device immediately, for the
-   build-push-play loop. `--all` walks the kovaforge-games org
-   checkouts and pushes every game with a manifest.
+### oma-push
 
-The device is reached by tailnet name, SSH keys only. oma-push lives
-in this fork (see OSPIP001 open questions) and is installed on the
-development machine, not the device. The device side is only folders,
-desktop entries, and services, nothing custom to break.
+Runs on the development machine:
 
-### 3. Kiosk runtime
+```
+oma-push ~/path/to/game
+oma-push ~/path/to/game --run
+```
 
-Games launch full-screen under gamescope at panel resolution,
-1920x1200 landscape, in a kiosk browser:
+1. Read and check `game.yaml`, then build. A failed build pushes nothing.
+2. Copy the build to a new folder beside `app/`, then swap the two. A dropped connection never leaves a half-copied game.
+3. Add or update the desktop entry and the Steam shortcut, with artwork.
+4. Write `version.json`, including whether the source had uncommitted changes.
+5. With `--run`, start the game on the device.
 
-- Chromium kiosk mode is the default, since Omarchy ships Chromium
-  and three.js plus wasm performance is proven there. The Blood
-  `core.wasm` in g007 is just a wasm module to the browser.
-- Games that work from `file://` open the entry file directly. Games
-  with a local server, or that need a real origin for storage or
-  workers, get served by a tiny static server on localhost started
-  with the game.
-- A per-game browser profile under `~/Games/<id>/profile/` keeps
-  saves, settings and local storage with the game, surviving
-  re-pushes because rsync only touches the output folder.
-- Exit is a controller combo handled by InputPlumber, plus the usual
-  gamescope session controls. Nobody needs a keyboard to get
-  back to the grid.
+Steam keeps its shortcuts in a file for each signed-in account, and may overwrite it on exit. The device therefore queues a new shortcut and adds it before Steam next starts. Updating an existing game does not change its shortcut, so it needs no Steam restart.
 
-### 4. Controller input
+`oma-push` lives in `tools/suiplay/` in this fork and is not installed on the device. The device is reached over SSH with keys only, and its address stays in the developer's own settings, not in the repo.
 
-InputPlumber already presents the built-in pad as an Xbox-style
-controller on this device, with SuiPlay profiles shipped in stock
-GameOS and reused by this fork.
+### Playing a game
 
-- `input: gamepad` games read the Gamepad API and need nothing.
-- `input: keyboard` games ship an `inputplumber.yaml` mapping sticks,
-  triggers and buttons to the keys the game expects. oma-push
-  installs it and the launcher activates it for that game only.
-- A shared test page, `oma-gamepad-test`, shows live axes and buttons
-  in the kiosk, so "is the controller reaching the game" is a
-  ten-second check instead of a debugging session.
+- Chromium, full screen under gamescope at 1920x1200, with a separate profile for each game.
+- Every game is served from a small web server on the device, reachable only from the device itself. Opening files directly breaks modules, workers and WebAssembly in many games, so there is one method for all of them.
+- Each game keeps the same address and port for good, because browsers tie saves to the address. Changing the port would make saves disappear.
+- Steam's own menu closes the game and returns to the library.
 
-Where a game is close to gamepad support, adding real Gamepad API
-input in the game beats a mapping profile. The profile is the
-fallback, not the goal.
+### Server games
 
-### 5. Onboarding checklist per game
+Hosted servers only, for now. Running a game server on the handheld adds services to keep updated for no clear gain. Some hosted games are behind an invite code, so the player needs a way to enter it once with the controller.
 
-A game is onboarded when all of these are true:
+## Onboarding checklist
 
-1. `game.yaml` in the repo root, `build:device` script producing a
-   self-contained static build.
-2. `oma-push` from a clean checkout puts it on the device with no
-   manual device steps.
-3. It appears in the gaming session grid with artwork, launches with
-   the controller, plays start to finish without a keyboard, and
-   exits back to the grid with the controller combo.
-4. Saves or settings survive a re-push of a newer build.
-5. Frame rate is acceptable at 1920x1200 on the 780M, or the game
-   ships a device quality setting that makes it so.
+A game is onboarded when all of these have been seen on the device:
 
-Order: g007 first (newest, Blood wasm proves the hardest case), then
-g006 and g005 (active, server and open-world cases), then g004, g003,
-g001, g002 as the back catalogue. Each game that onboards makes the
-next one cheaper; by g003 the checklist should be an afternoon, not a
-project.
+1. `oma-push` from a clean checkout works with no manual steps on the device.
+2. It appears in the gaming session with artwork and starts with the controller.
+3. It can be played from the first menu to the end, and closed, without a keyboard.
+4. A save survives a push of a newer build.
+5. It holds at least 50 frames per second at 1920x1200 for ten minutes, or has a device setting that does.
 
-### 6. Keeping games current
+## Order
 
-- Manual: `oma-push --all` after a coding session. Simple, explicit,
-  good enough to start.
-- Later, if it earns it: a watcher on the development machine, or a
-  GitHub Actions job per game that builds on push to main and rsyncs
-  to the device over the tailnet. The manifest and version stamp are
-  designed so this needs no game changes.
-- Rollback is re-pushing the previous commit. The version stamp says
-  what is on the device; git says what to push instead.
+1. **g004**, because it already reads a controller and needs no server. It proves the whole route.
+2. **g005**, the first heavy 3D test.
+3. **g006**, the first game with a hosted server.
+4. **g001** and **g002**.
+5. **g007** and **g003**, once they have controller support.
+
+## Later, if it earns its place
+
+- `oma-push --all`, once more than two games are onboarded.
+- Pushing automatically when a game's main branch changes.
 
 ## Non-goals
 
-- Publishing to Steam or any store. This is a private device pipeline.
-- Native or Proton builds of the web games. The kiosk is the runtime.
-- Changing how the games deploy to Cloudflare. `build:device` sits
-  beside `build:kovaforge`, it does not replace it.
-- Multiplayer hosting beyond the game's own local or hosted server.
+- Publishing to Steam or any store.
+- Native or Proton builds of the web games.
+- Changing how the games are deployed to the web.
 
-## Risks and unknowns
+## Risks
 
-- `file://` restrictions (modules, workers, fetch of local assets)
-  will bite some games. Mitigation is the localhost static server,
-  decided per game in the manifest if needed.
-- three.js performance at 1920x1200 on the 780M is unproven for the
-  open-world games. Device quality settings may be needed in g005
-  and g006.
-- g002 is the oldest game and may not build cleanly anymore.
-  Onboarding it is optional and last.
-- Server games (g001, g006) need their server runtime on the device
-  or a hosted backend reachable from it. Decide per game at
-  onboarding time.
-- Browser profile storage is per game but not backed up. If a save
-  matters, the game should export it or sync it.
+- **3D speed at 1920x1200 is unproven** on this hardware. Rendering at a lower resolution and letting gamescope scale it up is the first fix to try.
+- **Controller input passes through Steam as well as InputPlumber.** The browser may see two controllers or the wrong one. Test this with a small controller test page before onboarding the first game.
+- **Saves are not backed up.** They live only in the game's profile folder on the device.
 
-## Open questions
+## Open question
 
-- Chromium kiosk for everything, or a lighter webview shell
-  (Tauri-style) per game for faster startup?
-- Should `game.yaml` live in each game repo, or in one registry repo
-  so onboarding a game never touches its repo? Per-repo is proposed
-  here, since the build script lives there anyway.
-- Does the game author push games from their own machine, or is
-  oma-push a maintainer-operated step for now? The tool should be safe either way:
-  build failures push nothing, and every push is stamped.
-- Artwork: reuse the Cloudflare site covers, or generate device grid
-  art per game?
+- Reuse the web cover images as artwork, or make device artwork for each game?
 
-## References
+## Changelog
 
-- OSPIP001: Omarchy on the SuiPlay0X1, including phase 1 recon
-  findings (InputPlumber profiles, panel, playserve)
-- kovaforge-games org: g001 to g007
-- GameOS local games plugin and `gameinfo.yaml`:
-  github.com/kora-desktop/plugin-local
+- 31 December 2026, reviewed: saves moved out of the synced folder, one serving method for all games, hosted servers only, order changed to start with a game that already supports a controller, private game names removed.
+- 31 December 2026: initial draft.
