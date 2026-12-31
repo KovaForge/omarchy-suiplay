@@ -87,10 +87,31 @@ Either way the device signs in by itself, so anyone holding it gets the open ses
 - `bin/omarchy-hw-suiplay` succeeds only when `sys_vendor` is `Mysten Labs, Inc.` and `product_name` is `SuiPlay0X1`.
 - `install/hardware/suiplay.sh` runs behind that check and follows `agents/skills/install-scripts.md`.
 - **Controller:** InputPlumber from Arch, with Playtron's `24-playtron-suiplay0x1_v2.yaml` profile (MIT, notice included). The profile that ships with InputPlumber expects a different motion sensor (BMI0160 or bmi260, not bmi323) and different extra keys (F21 to F24, not F15 to F18).
-- **Touchscreen:** the v2 profile already rotates touch to match the panel. Check it against the Hyprland rotation so touch is not rotated twice. If touch does not respond after start-up, restarting InputPlumber is the known fix. Stopping it disables every built-in control.
+- **Touchscreen:** expected to work, see [Touch](#touch).
 - **Screen:** 1200x1920 portrait panel, rotated, with a readable scale for 7 inches in Hyprland. Gamescope gets its own rotation setting.
 - **Fan:** the device's own automatic control stays in charge. The driver adds fan speed readings, so the fan can be seen to respond under load. The driver does not support charge limits on this model.
 - **Audio:** test before changing anything. CachyOS carries a speaker and headphone fix for AYANEO models that does not name the SuiPlay.
+
+### Touch
+
+**Omarchy should support this touchscreen.** That comes from the recon and from source, and it has not been tried on the device under Omarchy.
+
+| Layer | Finding |
+| --- | --- |
+| Panel | Goodix, seen working on stock GameOS. The suspend report for this model names it `GDIX1002`. |
+| Kernel | The `goodix_ts` driver lists `GDIX1002` and handles up to 10 fingers. Omarchy's 7.4 kernel includes it, so nothing has to be added. |
+| InputPlumber | The v2 profile takes over the panel, turns touch to match the screen, and passes it on as `InputPlumber Touchscreen`. |
+| Hyprland and the Omarchy shell | Both accept touch. `omarchy-hw-touchscreen` finds the device, and `omarchy device touchscreen` turns it on or off. |
+
+Three things need work:
+
+1. **Rotation happens twice.** Hyprland turns touch to match a rotated screen, and InputPlumber has already turned it. Taps would then land in the wrong place. Keep InputPlumber's rotation, because the gaming session relies on it, and set the transform of `InputPlumber Touchscreen` to 0 in Hyprland.
+2. **Omarchy's swipes are for touchpads.** On a touchscreen, tapping, dragging and scrolling are the starting point. A way to open the menu and switch workspaces by touch has to be added.
+3. **Typing by touch depends on the on-screen keyboard fixes** described below.
+
+GameOS has a known fault where touch does not respond after the first start. Restarting InputPlumber fixes it. Never stop InputPlumber, because that disables every built-in control. Suspend also needs watching, since the suspend report shows touchscreen errors before and after sleep.
+
+**Test on the device:** tap all four corners and the centre in both sessions, drag a window, scroll a page, use two fingers at once, then repeat after a restart and after ten suspend cycles.
 
 ### Sessions
 
@@ -148,17 +169,75 @@ The USB stick stays with the device as the recovery tool. A device that does not
 
 Not planned. The fan, controller and session questions are answered by public source. If a specific hardware fault remains, [REA](https://github.com/morluto/rea) may be used on that fault alone. The Sui wallet, zkLogin and attestation code are never touched, and no Playtron binaries are published here.
 
+## Working in waves
+
+The build runs on a basic Claude plan. The quota can run out in the middle of a job, and work may then stop for several days. The work is therefore split into waves, and stopping after any wave must be safe.
+
+### Rules for every wave
+
+1. **One wave, one sitting.** Each wave has one result and is small enough to finish in a single session. If it turns out bigger, split it before starting.
+2. **Start by reading two things only:** this section and `docs/proposals/OSPIP001-progress.md`. A wave must not need the whole proposal or an old chat to make sense.
+3. **Save early.** Commit and push after each working step, not at the end. Unfinished work goes on a branch named `wave-<n>`, and `quattro` always holds something that works.
+4. **Stop while there is still quota.** Keep enough to write the handover. When a usage warning appears, or about a fifth of the session is left, stop building and write it.
+5. **Never leave the device half changed.** A device step starts only if there is enough quota to finish it and undo it. Otherwise it waits for the next wave.
+6. **Spend quota on decisions, not on waiting.** Builds, downloads, backups and long tests run as scripts that write a log, with no agent watching. The next session reads the log.
+7. **One review for each wave that changes code,** covering only that wave's changes.
+8. **Any agent or model may continue.** The progress file must be enough for someone who has never seen the project.
+
+### Progress file
+
+`docs/proposals/OSPIP001-progress.md` is updated at the end of every sitting, with the newest entry first:
+
+- **Last finished wave**, with its commit
+- **Current wave**, its branch, and what works so far
+- **Next step**, as one exact action
+- **State of the device:** what is installed or changed, and how to undo it
+- **Waiting on the owner**, if anything
+- **Learned:** facts that change the plan, moved into this document at the end of the wave
+
+### The waves
+
+| Wave | Result | Needs the device | Safe to stop because |
+| --- | --- | --- | --- |
+| 1 | Progress file and FORK.md, plus a script that runs the remaining recon checks and saves the answers | No | Only documents and a read-only script |
+| 2 | Recon answers recorded, including touch and suspend on stock GameOS | Yes, read-only | Nothing on the device changes |
+| 3 | `omarchy-suiplay` package with detection, screen rotation, controller and touch settings | No | Does nothing on other machines |
+| 4 | `ayaneo-ec-dkms` builds against Omarchy's kernel | No | A separate package |
+| 5 | Signed package repository, and both packages install from it | No | Nothing uses it yet |
+| 6 | Omarchy running from the external SSD, with an install log | Yes, external SSD only | Unplug the SSD and GameOS starts as before |
+| 7 | Both packages on the trial system: screen, touch, controller, sound and wireless checked | Yes, external SSD only | Same |
+| 8 | Fan, suspend, and start-up with no prompt checked | Yes, external SSD only | Same |
+| 9 | Gaming session, switching and the desktop fallback | Yes, external SSD only | The desktop still works |
+| 10 | On-screen keyboard and touch navigation in the desktop | Yes, external SSD only | The gaming session still works |
+| 11 | `oma-push` and the first game, from OSPIP002 | Yes, external SSD only | Games are separate from the system |
+| 12 | Pre-flight: backup made and tested, and the runbook for wave 13 written | Yes, backup only | Nothing has been changed yet |
+| 13 | Internal install beside GameOS | **Yes, the internal drive** | See below |
+| 14 | Phone setup page, then its security review | Yes | Optional for the owner's own device |
+| 15 | Install guide and upstream fixes | No | Only documents and pull requests |
+
+Waves 3, 4 and 5 do not depend on wave 2, so they can go ahead if the device is not available.
+
+**Wave 13 is the exception.** Stopping halfway through a disk change is not safe, so it has stricter rules:
+
+- It starts only at the beginning of a fresh quota period, with the pre-flight passed and the owner present.
+- Every step is a tested script with a written runbook. The owner can finish it or undo it without an agent.
+- It does nothing else. Improvements wait for a later wave.
+
+The first two or three waves show how much one sitting really covers. Resize the later ones from that, not from guesses.
+
 ## Phases
+
+Phases say what must be true before moving on. Waves say how the work is cut up.
 
 | Phase | Work | Finished when |
 | --- | --- | --- |
-| 1. Recon | First pass done. Remaining checks are listed below. | Every remaining check has an answer |
-| 2. Package | `omarchy-suiplay`, `ayaneo-ec-dkms`, package repository, FORK.md | Installs cleanly on a stock Omarchy machine and does nothing there |
-| 3. External trial | Omarchy on a USB-C SSD | Controller, screen, touch, sound, Wi-Fi, Bluetooth, fan and suspend checked on the device |
-| 4. Play | Gaming session, switching, on-screen keyboard, first game through OSPIP002 | A pushed game is played from start to finish with the controller |
-| 5. Internal install | Pre-flight, shrink GameOS, install beside it | Both systems start, and the owner has given the go |
-| 6. First run for others | Phone setup, then optional GitHub sign-in | Someone new sets it up without a keyboard, and the security review passes |
-| 7. Publish | Install guide, screenshots, upstream fixes | A second device or owner has followed the guide |
+| 1. Recon (waves 1 to 2) | First pass done. Remaining checks are listed below. | Every remaining check has an answer |
+| 2. Package (waves 3 to 5) | `omarchy-suiplay`, `ayaneo-ec-dkms`, package repository, FORK.md | Installs cleanly on a stock Omarchy machine and does nothing there |
+| 3. External trial (waves 6 to 8) | Omarchy on a USB-C SSD | Controller, screen, touch, sound, Wi-Fi, Bluetooth, fan and suspend checked on the device |
+| 4. Play (waves 9 to 11) | Gaming session, switching, on-screen keyboard, first game through OSPIP002 | A pushed game is played from start to finish with the controller |
+| 5. Internal install (waves 12 to 13) | Pre-flight, shrink GameOS, install beside it | Both systems start, and the owner has given the go |
+| 6. First run for others (wave 14) | Phone setup, then optional GitHub sign-in | Someone new sets it up without a keyboard, and the security review passes |
+| 7. Publish (wave 15) | Install guide, screenshots, upstream fixes | A second device or owner has followed the guide |
 
 Phase 2 can start without the device. The external trial comes before any session work, because a problem with suspend or the screen could change the plan.
 
@@ -193,6 +272,7 @@ All of these are read-only or reversible, and can be done on stock GameOS:
 - [ ] What is on the EFI partition, and is the Windows entry real or leftover?
 - [ ] How much space does GameOS use without games, and during an update?
 - [ ] Does a microSD card appear when inserted?
+- [ ] Touch: device name, driver, number of fingers, and whether it still works after suspend?
 - [ ] Does the fan speed up audibly under load without the driver?
 - [ ] Does the Wi-Fi card report hotspot support (`iw list`)?
 
@@ -241,6 +321,7 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 
 ## Implementation rules
 
+- Follow the [wave rules](#working-in-waves). One wave at a time, always left in a safe state.
 - Check on hardware before claiming that anything works. Say so when something has only run elsewhere.
 - Every package name must exist in the repository it is installed from.
 - Install scripts must be safe to run twice.
@@ -251,6 +332,7 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 
 ## Risks
 
+- **Work may stop for days when the quota runs out.** The wave rules and the progress file keep that safe, but dates cannot be promised.
 - **Suspend may be slow** on Omarchy's kernel. If one patch cannot fix it, the fork would have to maintain a kernel, which is a decision for the owner.
 - **The boot menu may ignore the built-in controls.** The restart actions cover normal use. Recovery would then need a USB keyboard.
 - **GameOS updates may reset the boot order.** Omarchy would still be there, but would need a boot entry again.
@@ -281,5 +363,6 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 
 ## Changelog
 
+- 31 December 2026, later: work split into 15 waves that can pause for days without risk. Touch checked against source, with a fix planned for double rotation.
 - 31 December 2026, reviewed: device support becomes one add-on package on stock Omarchy instead of a CachyOS base. External SSD trial first, then separate partitions instead of a shared one. Encryption stays on with automatic unlock. Fan, rotation, controller profile and suspend plans corrected from source. USB stick required for backup and recovery. First-run setup builds on Omarchy's own. Reverse engineering dropped as a phase. Private game names removed.
 - 31 December 2026: initial draft, recon findings, implementation brief, pre-flight checklist and settled decisions.
