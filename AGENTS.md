@@ -255,11 +255,11 @@ The owner's biggest fear is a device that no longer works. OSP is
 built so that cannot happen, and no agent may trade that away for
 speed.
 
-- GameOS is never modified during the trial. OSP runs from an external
-  SSD until it is mastered. Only then, through the pre-flight in
-  OSPIP001 and with the owner's explicit go, does it move to its own
-  partitions beside GameOS. Until that go, GameOS partitions,
-  deployments, and boot entry are not resized, patched, or deleted.
+- GameOS is never modified. OSP installs beside it in its own btrfs
+  subvolumes, with its own EFI folder and boot entry. GameOS
+  partitions, subvolumes, deployments, and boot entry are not
+  resized, patched, or deleted. The first write to the internal drive
+  needs the backup and the owner's explicit go.
 - GameOS stays the default boot until the owner flips it personally
   after a week of real use. Automatic fallback returns the default
   to GameOS if OSP fails to reach a healthy session.
@@ -272,14 +272,14 @@ speed.
   the device, checksum verified, restore rehearsed by mounting and
   reading it back. Deleting OSP and booting GameOS is tested, not
   assumed.
-- The installer is allowlisted to its own partitions, boot entry,
+- The installer is allowlisted to its own subvolumes, boot entry,
   and files, dry-run first, and refuses to run on a DMI mismatch,
   on battery power, without a verified backup, or without
   pre-flight evidence.
 - No opening the device. No firmware flashing. Wallet, zkLogin,
   PACT attestation, and calibration data are never touched.
 - Probing is read-only by default. Anything that writes to the
-  device beyond OSP's own disk and boot entry needs the
+  device beyond OSP's own subvolumes and boot entry needs the
   owner's go first, stated plainly with what will change.
 - Announce screen-visible effects before causing them (reboot,
   display rotation, session switch) so the owner is never surprised

@@ -31,13 +31,10 @@ the device. OSP fixes that properly, not with a workaround:
   provisioning from your phone, then account creation with optional
   GitHub sign-in that imports your SSH keys, so game push works
   immediately. No typing passwords with a controller.
-- **Safe to install.** Proven on an external USB-C SSD first while
-  GameOS stays untouched on the internal drive, then installed into
-  its own partitions beside GameOS once the trial passes. A USB
-  stick is required for full backup and recovery. Every irreversible
-  step goes through a starship-style go / no-go pre-flight checklist:
-  backups proven, drivers verified in the target system, boot
-  fallback tested, owner gives the final go.
+- **Safe to install.** Installed over SSH, beside GameOS, in its own
+  btrfs subvolumes. No partition is changed, GameOS stays the default,
+  and a failed start goes back to it. A backup is made and checked
+  before the first write.
 - **Mastered, not merely booting.** Done means controller, panel,
   Wi-Fi, audio, suspend, fan control, on-screen keyboard, and real
   games all working end to end on the hardware, verified on the
@@ -84,9 +81,9 @@ full list, with what still needs testing, is in
 **Not usable yet. Nothing has run under Omarchy on the device.**
 
 The hardware checks are recorded, the plan is reviewed, and the first
-two packages build. Next is a trial from an external USB-C SSD, which
-leaves the internal drive alone. Installing beside GameOS comes only
-after that trial passes and the owner gives the go.
+two packages build. Next are the install and undo scripts, tested on
+a disk image first. Writing to the device needs a backup and the
+owner's go.
 
 - [Progress](docs/proposals/OSPIP001-progress.md): what is done and
   the exact next step

@@ -10,7 +10,7 @@ Fork: KovaForge/omarchy-suiplay, forked from omacom/omarchy
 
 Turn the SuiPlay0X1 into a first-class Omarchy device: a handheld that starts in a controller-first gaming session, switches to the full Omarchy desktop, and accepts game builds pushed over SSH with one command.
 
-The device runs stock Omarchy plus one add-on package, `omarchy-suiplay`, which holds everything specific to this hardware. It is proven on an external SSD before the internal drive is touched, and GameOS stays installed beside it.
+The device runs stock Omarchy plus one add-on package, `omarchy-suiplay`, which holds everything specific to this hardware. It is installed over SSH from GameOS into its own space on the same drive, and GameOS stays installed beside it.
 
 Nobody is known to have published Omarchy on a SuiPlay. Nothing in this plan has run on the device yet, apart from read-only checks.
 
@@ -21,7 +21,7 @@ Nobody is known to have published Omarchy on a SuiPlay. Nothing in this plan has
 3. **Handheld hardware works.** Controller, fan, suspend and resume, screen rotation and scaling, audio, Wi-Fi, Bluetooth and battery reporting.
 4. **No friction at start-up.** No passphrase and no login prompt. Anyone can pick it up and play.
 5. **Track upstream Omarchy.** Keep the difference small and specific to this device, and offer generic fixes upstream.
-6. **Reversible.** GameOS stays installed and startable. The internal drive is untouched until the external trial passes.
+6. **Reversible.** GameOS stays installed, unchanged and startable. Removing Omarchy means deleting its own subvolumes, boot files and boot entry.
 
 ## Non-goals
 
@@ -39,7 +39,7 @@ Settled by the owner on 31 December 2026. The notes say how the reviewed plan me
 1. **Fully self-sufficient.** The fork carries what the device needs: drivers, controller profile, sessions, setup and any kernel changes. No step relies on another distro's handheld support, and the install works offline once the packages are on the install media. FORK.md records where each component came from and how it is updated.
    - *How:* one `omarchy-suiplay` package, plus pinned copies of anything not in the Arch or Omarchy repositories.
 2. **Disk allocation.** No games are installed on GameOS. It keeps enough space for itself, its updates and rollback, and Omarchy gets the rest. The exact split is set during pre-flight from measured usage plus headroom.
-   - *How:* separate partitions. The 54G Steam library and other games on GameOS are removed first, only once the owner confirms.
+   - *How:* both systems share the free space of one partition, so there is nothing to split or shrink. GameOS's Steam library and other games can be deleted later, only once the owner confirms.
 3. **Boot menu timeout of 30 seconds.** GameOS stays selectable, and stays the default until the owner changes it.
    - *How:* Limine, plus a "restart into the other system" action on each side, because the menu may not respond to the built-in controls.
 4. **Account creation on first run, automatic sign-in after.**
@@ -50,12 +50,12 @@ Settled by the owner on 31 December 2026. The notes say how the reviewed plan me
 
 The owner's biggest fear is a device that stops working. This section overrides schedule, elegance and curiosity. At any point, for any reason, the owner can switch the device on, choose GameOS and hand it to a player. A step that would break that does not happen.
 
-1. **GameOS is not modified during the trial.** Omarchy runs from an external SSD until it is proven. Nothing on the internal drive is resized, patched or deleted before the owner decides, through the [pre-flight](#pre-flight-go-or-no-go).
+1. **GameOS is not modified.** Omarchy gets its own btrfs subvolumes, its own folder on the EFI partition and its own boot entry. No partition is created, resized or deleted, and no GameOS file, subvolume or boot entry is changed.
 2. **GameOS stays the default** until Omarchy has had at least a week of real use and the owner changes it.
 3. **A failed start falls back by itself.** GameOS stays first in the firmware's boot order, and Omarchy only ever gets the next start (`efibootmgr --bootnext`). A start that hangs or crashes has used up its one turn, so the next power cycle opens GameOS, with no rescue and no keyboard.
    - **Until the owner changes the default,** Omarchy starts only when someone picks "Restart to Omarchy". An ordinary power-on opens GameOS.
    - **Once the owner makes Omarchy the default,** each clean shutdown or restart of Omarchy arms the following start. It is not armed at login, so a session that starts well and then keeps crashing also falls back.
-   - Arming finds the Omarchy entry by its partition, refuses if GameOS is not first in the order, and reads the setting back. "Restart to GameOS" clears it.
+   - Arming finds the Omarchy entry by its boot file path, refuses if GameOS is not first in the order, and reads the setting back. "Restart to GameOS" clears it.
    - **Known limit:** nothing in GameOS can start Omarchy. Going back needs the firmware's boot menu, and possibly a USB keyboard.
    - Whether this firmware honours the setting is tested in wave 8, including after a GameOS update.
 4. **Recovery is rehearsed first.** A backup is made, checked and read back before the first write to the internal drive. Removing Omarchy and starting GameOS is tested, not assumed.
@@ -95,14 +95,11 @@ On stock GameOS (6.19.8) only `s2idle` is available. The suspend log shows three
 - Every suspend logs `ioremap error for 0x43e300000-0x43e301000` twice on entry and once on resume. The origin is not named. Resumes from days asleep still bring back amdgpu, NVMe and Wi-Fi.
 - There are no Goodix-TS errors in the saved resume log, but the boot log shows Goodix-TS read and write errors (`-121`) once at start-up before the device appears. Touch after resume is still untested.
 
-### Disk encryption without a prompt
+### No disk encryption
 
-Every Omarchy install is encrypted, and the installer refuses to do otherwise. The disk unlocks itself instead:
+GameOS does not encrypt its drive, and Omarchy shares that partition, so Omarchy is not encrypted either. Someone who takes the drive can read it, exactly as today. Omarchy's own installer always encrypts, which is one reason it is not used here. Encryption would need a partition of its own and can be reconsidered if that ever happens.
 
-- **First choice:** `omarchy security tpm`, which ties the disk to this device's TPM chip. A removed drive stays unreadable.
-- **Fallback, if the TPM is not usable:** Omarchy's Passwordless Login. It stores the key in the boot image, so it gives no protection if the device is taken.
-
-Either way the device signs in by itself, so anyone holding it gets the open session. It should therefore hold little of value:
+The device signs in by itself, so anyone holding it gets the open session. It should therefore hold little of value:
 
 - SSH and tailnet access are inbound only. The device gets no keys or permission to reach other machines.
 - No GitHub token is kept on it.
@@ -178,21 +175,33 @@ For the owner's own device, the installer's `cidata` drive can supply the accoun
 
 ### Install
 
-The first install is on an external SSD, and the internal one comes later. Both use the stock Omarchy ISO on a USB stick.
+The owner chose an install over SSH, with no external drive. It runs from GameOS while GameOS is running:
 
-- **External trial.** Install to a USB-C SSD. GameOS and the internal drive are not changed. A USB hub and a keyboard are needed for this phase.
-- **Internal, beside GameOS.** Shrink the GameOS partition, then use the installer's free-space option. It creates its own EFI and root partitions and leaves the others alone.
+1. The development machine builds a complete Omarchy system in a container: Omarchy's own packages, both SuiPlay packages, the account, the SSH key and the Wi-Fi settings.
+2. The system is copied over SSH into new subvolumes (`@`, `@home`, `@log`) at the top of the existing btrfs partition. GameOS uses `root` and `home` there, so the names do not clash.
+3. The boot loader goes into its own folder on the EFI partition, which has 592M free, with its own boot entry behind GameOS.
+4. Omarchy is started once with `efibootmgr --bootnext`. SSH coming up is the sign that it worked. If it does not, holding the power button and starting again opens GameOS.
 
-Settings that matter for the internal install:
+Checked on the device: GameOS has the tools this needs (`btrfs`, `efibootmgr`, `rsync`, `zstd`), and 386G is free.
 
-- Set `omarchy_install.boot.loader` to `limine`. systemd-boot would be unable to list GameOS, so `omarchy-boot-switch` must not be run on this device. The Windows Boot Manager entry is a firmware stub that points at no disk, so check that the installer does not take it for a real Windows.
-- Start the new system with a one-time boot selection, as in the [safety guarantee](#safety-guarantee). If it fails, the next power cycle returns to GameOS.
-- **Omarchy's boot loader puts itself first by default, which would defeat the fall back.** Set `UEFI_BOOT_ORDER=last` for `limine-install`, and before the first restart after any install, external or internal, check the order and put GameOS first.
-- Never run Omarchy's factory reset on this device, because it also puts Limine first.
-- Leave hibernation off. Waking from it would use up the armed start.
-- Check whether GameOS updates or a factory reset change the boot order.
+**What this costs compared with an external drive**
 
-The USB stick stays with the device as the recovery tool. A device that does not boot cannot be repaired over SSH.
+- The first start happens on the internal drive, so the backup comes before it and not after.
+- Both systems share one filesystem. If it is damaged, both are affected.
+- Omarchy's own installer is not used, so this project has to keep an install script working. Omarchy's factory reset is not available.
+- SSH can only repair a device that starts. GameOS is the way back, and a USB stick is the last resort if GameOS does not start either. The stick is recommended, not required.
+
+**Rules for the script**
+
+- A dry run is the default and prints every command. Writing needs an extra option and the owner's go.
+- It refuses to run on another device, on battery, or without a checked backup.
+- It never writes to `EFI/BOOT` or `EFI/fedora`, and never formats or repartitions anything.
+- `limine-install` puts itself first in the boot order and can take over the shared fallback file by default. Both would defeat the fall back, so both are turned off, and the boot order is read back afterwards.
+- An undo script is written and tested together with it.
+- Boot loader is Limine. `omarchy-boot-switch` and Omarchy's factory reset must not be run on this device. Hibernation stays off, because waking from it would use up the armed start.
+- Check whether GameOS updates or a GameOS factory reset remove the subvolumes or change the boot order.
+
+An external USB-C SSD with the stock installer remains the alternative if this route fails.
 
 ### Updates
 
@@ -237,23 +246,23 @@ The work is split into waves, and stopping after any wave must be safe. The quot
 | 3 | `omarchy-suiplay` package with detection, screen rotation and the controller profile | No | Does nothing on other machines |
 | 4 | `ayaneo-ec-dkms` builds against Omarchy's kernels | No | A separate package |
 | 5 | Signed package repository. **Moved to just before wave 15**, because the trial installs the packages from files | No | Nothing uses it yet |
-| 6 | Omarchy running from the external SSD, with an install log | Yes, external SSD only | Unplug the SSD and GameOS starts as before |
-| 7 | Both packages on the trial system: screen, touch, controller, sound and wireless checked | Yes, external SSD only | Same |
-| 8 | Fan, suspend, start-up with no prompt, and the automatic fall back to GameOS checked | Yes, external SSD and boot entries | Same |
-| 9 | Gaming session, switching and the desktop fallback | Yes, external SSD only | The desktop still works |
-| 10 | On-screen keyboard and touch navigation in the desktop | Yes, external SSD only | The gaming session still works |
-| 11 | `oma-push` and the first game, from OSPIP002 | Yes, external SSD only | Games are separate from the system |
-| 12 | Pre-flight: backup made and tested, and the runbook for wave 13 written | Yes, backup only | Nothing has been changed yet |
-| 13 | Internal install beside GameOS | **Yes, the internal drive** | See below |
+| 6 | Backup made and checked, install and undo scripts tested on a disk image, then Omarchy started once on the device | **Yes, the internal drive** | Stop before the write and nothing has changed. After it, GameOS still starts by default |
+| 7 | Screen, touch, controller, sound and wireless checked | Yes | GameOS starts by default |
+| 8 | Fan, suspend, start-up with no prompt, and the automatic fall back to GameOS checked | Yes | Same |
+| 9 | Gaming session, switching and the desktop fallback | Yes | The desktop still works |
+| 10 | On-screen keyboard and touch navigation in the desktop | Yes | The gaming session still works |
+| 11 | `oma-push` and the first game, from OSPIP002 | Yes | Games are separate from the system |
+| 12 | One week of real use, with the pre-flight list below completed | Yes | Nothing changes |
+| 13 | Omarchy becomes the default, if the owner says so | Yes, boot order only | Undone with one command |
 | 14 | Phone setup page, then its security review | Yes | Optional for the owner's own device |
 | 15 | Install guide and upstream fixes | No | Only documents and pull requests |
 
 The state of each wave is in the [progress file](OSPIP001-progress.md).
 
-**Wave 13 is the exception.** Stopping halfway through a disk change is not safe, so it has stricter rules:
+**Wave 6 is the exception,** because it writes to the internal drive:
 
-- It starts only at the beginning of a fresh quota period, with the pre-flight passed and the owner present.
-- Every step is a tested script with a written runbook. The owner can finish it or undo it without an agent.
+- It starts with enough quota to finish it and undo it, the device on mains power, and the owner present.
+- Every step is a tested script with a written runbook, so the owner can finish or undo it without an agent.
 - It does nothing else. Improvements wait for a later wave.
 
 ## Phases
@@ -264,13 +273,13 @@ Phases say what must be true before moving on. Waves say how the work is cut up.
 | --- | --- | --- |
 | 1. Recon (waves 1 to 2) | First pass done. Remaining checks are listed below. | Every remaining check has an answer |
 | 2. Package (waves 3 and 4) | `omarchy-suiplay`, `ayaneo-ec-dkms`, FORK.md | Both install cleanly on a stock Omarchy system and do nothing on other hardware |
-| 3. External trial (waves 6 to 8) | Omarchy on a USB-C SSD | Controller, screen, touch, sound, Wi-Fi, Bluetooth, fan and suspend checked on the device |
+| 3. First start (waves 6 to 8) | Omarchy beside GameOS, started on request | Controller, screen, touch, sound, Wi-Fi, Bluetooth, fan and suspend checked on the device |
 | 4. Play (waves 9 to 11) | Gaming session, switching, on-screen keyboard, first game through OSPIP002 | A pushed game is played from start to finish with the controller |
-| 5. Internal install (waves 12 to 13) | Pre-flight, shrink GameOS, install beside it | Both systems start, and the owner has given the go |
+| 5. Default (waves 12 to 13) | A week of real use, then the owner may make Omarchy the default | Both systems start, and the owner has given the go |
 | 6. First run for others (wave 14) | Phone setup, then optional GitHub sign-in | Someone new sets it up without a keyboard, and the security review passes |
 | 7. Publish (waves 5 and 15) | Package repository, install guide, screenshots, upstream fixes | A second device or owner has followed the guide |
 
-Phase 2 can start without the device. The external trial comes before any session work, because a problem with suspend or the screen could change the plan.
+Phase 2 can start without the device. The first start comes before any session work, because a problem with suspend or the screen could change the plan.
 
 Removing GameOS completely is not a phase. It can be proposed after at least a week of trouble-free use. Keeping both permanently is a valid end state.
 
@@ -284,7 +293,7 @@ All of these are read-only or reversible, and can be done on stock GameOS:
 
 Answered:
 
-- [x] TPM 2.0 is present and readable. Enrolment with `omarchy security tpm` is tested on the trial disk.
+- [x] TPM 2.0 is present and readable. Not used, because the drive is not encrypted.
 - [x] Suspend on GameOS: 1 to 3 seconds of awake time in nine of the last ten cycles, 10 seconds in one.
 - [x] The Windows boot entry is a firmware stub, not an installed system.
 - [x] GameOS without games uses about 23GB for the current and previous versions. Steam takes 54GB and other games 13GB.
@@ -301,15 +310,15 @@ These need someone holding the device:
 
 ## Pre-flight: go or no-go
 
-This checklist runs before anything that cannot be undone easily: shrinking or deleting a GameOS partition, or wiping the drive. Adding a boot entry can be undone, but the existing entries are saved first.
+The first two groups run before wave 6 writes anything to the internal drive. The third group runs before Omarchy becomes the default. All of it runs again before GameOS is ever shrunk or removed, which is not planned.
 
 Record it in `docs/proposals/OSPIP001-preflight.md` with the date and evidence for each item. One failed or unchecked item stops the work. "Probably fine" is a no. The owner gives the final go, and the implementing agent never goes past this point alone.
 
 **Backup and recovery**
 
-- [ ] Backup of the whole internal drive, taken while running from the USB stick and not from GameOS, stored on another machine, checksum verified
+- [ ] Backup made over SSH from read-only btrfs snapshots, stored on another machine, checksums verified: GameOS's system and user data, `/boot` and the EFI partition. The Steam library can be left out, because it downloads again
 - [ ] Backup proven: opened, and files read back from it
-- [ ] Device started from the recovery USB stick, with working network and SSH
+- [ ] Recommended: a USB stick that has started this device once
 - [ ] Partition table, EFI partition and boot entries saved separately
 - [ ] GameOS version recorded, and wallet and account recovery confirmed by the owner personally
 - [ ] Owner has confirmed which GameOS games and files can be deleted
@@ -318,9 +327,9 @@ Record it in `docs/proposals/OSPIP001-preflight.md` with the date and evidence f
 
 - [ ] On mains power, battery above 80 percent, sleep disabled
 - [ ] Disk health good and btrfs scrub clean
-- [ ] New GameOS size covers measured use, one full update, rollback and headroom
+- [ ] At least 100G free after the install
 
-**Proven in the external trial, on this device**
+**Proven on this device before Omarchy becomes the default**
 
 - [ ] Screen the right way up in the boot menu, console, desktop and games
 - [ ] Touch lands where the finger is
@@ -331,14 +340,14 @@ Record it in `docs/proposals/OSPIP001-preflight.md` with the date and evidence f
 - [ ] USB4 port charging and external display, if a dock is available
 - [ ] Speakers, headphones, microphone, Bluetooth pairing and reconnect
 - [ ] Battery reporting and charging
-- [ ] Disk unlocks and the account signs in with no input, across ten restarts and one update
+- [ ] The account signs in with no input, across ten restarts and one update
 - [ ] Wi-Fi comes up unattended, and SSH works with keys only
 - [ ] Both sessions, switching between them, and the desktop fallback
 - [ ] On-screen keyboard in the menu, the Wi-Fi password box and the lock screen
 - [ ] One Steam game and one pushed game played with the built-in controller
 - [ ] A bad update rolled back from the Limine menu
 
-After the internal install, repeat the external trial list and start GameOS twice before calling it successful.
+After the change of default, start GameOS twice before calling it successful.
 
 ## Definition of done
 
@@ -391,6 +400,7 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 
 ## Changelog
 
+- 31 December 2026, owner's choice: the install runs over SSH from GameOS into subvolumes on the existing partition. No external drive, no shrinking, no new partitions, and no disk encryption. The backup moves before the first start.
 - 31 December 2026, second review: reviewed plan restored after an older draft had been saved over it, with the safety guarantee and prior art from that draft kept. Controller plan corrected: Arch's own profile already handles the buttons, and Playtron's would have broken them. Touch no longer goes through InputPlumber, which removes the double rotation. Fan driver confirmed to build unchanged on both Omarchy kernels. Automatic fall back to GameOS added. Package repository moved to the end. Hardware facts moved to HARDWARE.md.
 - 31 December 2026, later: work split into 15 waves that can pause for days without risk. Touch checked against source and on the device over SSH: Goodix `GDIX1002` on `Goodix-TS`, 5 fingers, InputPlumber `orientation: "right"`, with a fix planned for double rotation.
 - 31 December 2026, driver inventory: every bound driver compared with Omarchy's 7.3.6 kernel. No driver or firmware missing for basic use; gaps remain the DKMS fan driver, the panel rotation quirk, and hardware tests for audio, resume, microSD, USB4 and TPM enrolment. Controller corrected to USB Xbox 360 pad on `xpad`.

@@ -9,15 +9,17 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | 3. `omarchy-suiplay` package | Done: reviewed and tested without the device |
 | 4. `ayaneo-ec-dkms` package | Done: reviewed and tested without the device |
 | 5. Package repository | Moved to just before wave 15 |
-| 6. Omarchy on the external SSD | **Next. Waiting for hardware** |
+| 6. Backup, install scripts, first start beside GameOS | **Next** |
 | 7 to 15 | Not started |
 
 ## 31 December 2026
 
 - **Last finished wave:** 4.
 - **State of the device:** stock GameOS. The only change ever made to it is one SSH key added for the development machine. To undo that, remove its line from `~/.ssh/authorized_keys` on the device.
-- **Next step:** wave 6. Write the current Omarchy ISO to the USB stick, start the SuiPlay from it, and install to the external SSD only. Before confirming the disk in the installer, check its size and name: the internal drive is a 476.9GB NVMe (`nvme0n1`) and must not be selected. **Before the first restart,** check `efibootmgr`: GameOS (named "Fedora") must be first in the boot order. Omarchy's installer may have put itself first.
-- **Waiting on the owner:** a USB-C SSD, a USB stick (8GB or more), a USB-C hub with power input, and a USB keyboard. Someone has to hold the device for wave 6.
+- **Next step:** wave 6. Write the image builder, the install script (dry run by default) and the undo script, and test all three against a disk image with GameOS's layout. Then make the backup. Nothing is written to the device before the owner's go.
+- **Waiting on the owner:** mains power on the device, and a go before the first write to the internal drive. No external drive is needed. A USB stick is recommended as a last resort.
+
+- **History rewritten on 31 December 2026** to remove private names. Commit IDs from before then no longer match. Clone again and do not push from an older copy.
 
 ### Verified
 

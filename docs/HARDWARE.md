@@ -42,7 +42,7 @@ It is a rebranded AYANEO 2S with a different BIOS.
 | USB4 and Thunderbolt, both ports | `thunderbolt` | Present | Test dock, charging and display |
 | Fan | none | Driver present, does not recognise this device | `ayaneo-ec-dkms`, packaged |
 | Battery, charger, power button | ACPI | Present | None |
-| TPM 2.0 | `tpm_crb` | Built in | Test disk unlock |
+| TPM 2.0 | `tpm_crb` | Built in | Not used, the drive is not encrypted |
 | AI engine (`amdxdna`), crypto (`ccp`) | loaded | Present | Nothing uses them |
 
 Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`).
