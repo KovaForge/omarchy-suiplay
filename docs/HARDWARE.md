@@ -71,10 +71,20 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 | Sticks pressed in, left and right | 10, 11 |
 | D-pad up, down, left, right | 12, 13, 14, 15 |
 | Sticks | Axes 0 and 1 left, 2 and 3 right. Up is negative |
-| Aya Space (F23) | 16, the Guide button |
+| Sui button, the water drop (F23) | 16, the Guide button |
 | LC, RC (F21, F22) | Extra buttons 710 and 708 of the Elite pad. A browser does not see them |
-| Quick Access (F24) | The key F24, which opens the Omarchy menu |
+| Quick Access, two short lines (F24) | The key F24, which opens the Omarchy menu |
 
+**Where each button is,** screen facing you. Names are those of the leaflet in the box, read from photos and an unboxing video.
+
+| Place | Buttons |
+| --- | --- |
+| Front left, top to bottom | Left stick, D-pad, then two small round buttons: View (two windows) left, Menu (three lines) right |
+| Front right, top to bottom | Y, X, B, A, right stick, then a pill in two halves: the **Sui button** (water drop, the larger left half) and **Quick Access** (two short lines, the smaller right half) |
+| Top edge, left to right | L2 and L1, LC (small, blue), power (flush, dark oval), volume (long, blue), microphone, USB-C, charge light, USB-C, air outlet, RC (small, blue), R1 and R2 |
+
+- The Sui button is what InputPlumber calls Aya Space.
+- Power and volume were not part of the button test.
 - InputPlumber's own map sends Quick Access as Guide and A together, so it also pressed A in a game. `omarchy-suiplay-buttons.yaml` corrects that. RC and Aya Space were checked with simulated presses, the rest by hand.
 - While InputPlumber restarts, programs see the original Xbox 360 pad for a moment. A game has to cope with a pad that is replaced.
 
