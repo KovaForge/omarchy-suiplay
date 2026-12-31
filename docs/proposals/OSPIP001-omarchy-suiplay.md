@@ -373,6 +373,11 @@ GameOS, nothing modified:
 
 
 
+Hardware and driver status, verified on device, is in
+[docs/HARDWARE.md](../HARDWARE.md): Wi-Fi, audio, display,
+controller, gyro, touch, storage, and the two real gaps, fan
+control and TDP.
+
 ## Prior art: omarchy-mobile and friends
 
 Researched 31 December 2026. Three projects carry the name; the
@@ -444,6 +449,55 @@ we did: stock system as fallback, device descriptors, patch
 families with hooks, signed repos, agent safety contracts, honest
 hardware matrices. Adopt those shapes and spend our novelty budget
 on the gaming session and game push, where nobody else is working.
+
+
+## Safety guarantee: the device must never become unusable
+
+The owner's biggest fear, stated plainly: deploy this and the
+device becomes unusable, a waste. This section is the contract
+that prevents that. It overrides schedule pressure, elegance, and
+curiosity.
+
+1. **GameOS is never modified.** OSP installs beside it, in its
+   own subvolume, with its own boot entry. GameOS partitions,
+   deployments, and boot entry are not resized, patched, or
+   deleted until OSP is mastered and the owner separately decides
+   otherwise through the full pre-flight. At every moment before
+   that decision, the device can boot stock GameOS exactly as it
+   does today.
+2. **GameOS stays the default boot** until OSP has proven itself
+   over at least a week of real use and the owner flips the
+   default personally. A broken OSP install is an inconvenience at
+   a boot menu, never a brick.
+3. **Automatic fallback.** OSP carries a boot-success marker: a
+   boot that does not reach a healthy session within a set time,
+   or fails twice in a row, returns the default to GameOS without
+   anyone touching a keyboard. The owner never has to rescue the
+   device from a boot loop.
+4. **Recovery is rehearsed before it is needed.** Full disk image
+   backup off device, checksum verified, restore proven by
+   mounting and reading it back, before the first write to the
+   internal drive. The recovery procedure is written down in the
+   repo and tested on the dual boot layout itself: delete OSP,
+   boot GameOS, device exactly as before.
+5. **Every write is allowlisted and dry-run first.** The installer
+   may write only its own subvolume, its own EFI boot entry, and
+   its own files. It refuses to run if the DMI identity does not
+   match, if mains power is absent, if the backup is missing, or
+   if any pre-flight item is unevidenced. Dry run shows every
+   command before any of them execute.
+6. **No step requires the device to be opened**, no firmware is
+   flashed, no calibration or identity data is touched, and the
+   wallet and account state on GameOS are never read or moved.
+7. **If in doubt, stop.** Any unexpected result during install or
+   bring-up halts work with the device left booting GameOS, and
+   the owner decides what happens next. A paused project is a
+   success compared to a dead device.
+
+The test of this guarantee is simple: at any point, for any
+reason, the owner can power the device on, choose GameOS, and hand
+it to a player. If a proposed step would break that, the step does
+not happen.
 
 ## Decisions settled
 
