@@ -1,0 +1,92 @@
+#!/bin/bash
+
+# omarchy:summary=Choose which system a SuiPlay0X1 starts, Omarchy or GameOS
+# omarchy:args=omarchy|gameos|restart-gameos|status
+# omarchy:examples=omarchy suiplay default omarchy | omarchy suiplay default restart-gameos
+
+# GameOS always stays first in the firmware's boot order. When Omarchy is the
+# default, each start of it books the next one (BootNext), but only after its
+# desktop has run for three minutes. An Omarchy start that fails books nothing,
+# so switching the device off and on again opens GameOS.
+
+set -euo pipefail
+
+SERVICE=omarchy-suiplay-default.service
+WAIT=${OMARCHY_SUIPLAY_WAIT:-180}
+
+die() { echo "$*" >&2; exit 1; }
+
+# The boot entry that starts EFI file $1. There has to be exactly one.
+entry_for() {
+  local found
+  found=$(efibootmgr -v | FILE=$1 awk '
+    /^Boot[0-9A-Fa-f]{4}/ && index(tolower($0), tolower(ENVIRON["FILE"])) { print substr($0, 5, 4) }')
+  [[ $found =~ ^[0-9A-Fa-f]{4}$ ]] || die "No single boot entry starts $1. Nothing was changed."
+  echo "$found"
+}
+order() { efibootmgr | sed -n 's/^BootOrder: *//p'; }
+next() { efibootmgr | sed -n 's/^BootNext: *//p'; }
+
+book() {
+  local omarchy gameos old rest
+  omarchy=$(entry_for '\EFI\limine\limine_x64.efi')
+  gameos=$(entry_for '\EFI\fedora\shimx64.efi')
+  old=$(order)
+  if [[ ${old%%,*} != "$gameos" ]]; then
+    rest=$(tr ',' '\n' <<<"$old" | grep -vx "$gameos" | paste -sd, || true)
+    efibootmgr --quiet --bootorder "$gameos${rest:+,$rest}"
+    old=$(order)
+    [[ ${old%%,*} == "$gameos" ]] || die "GameOS could not be put first, so Omarchy was not booked."
+  fi
+  efibootmgr --quiet --bootnext "$omarchy"
+  [[ $(next) == "$omarchy" ]] || die "The firmware did not keep the setting."
+  echo "The next start opens Omarchy. GameOS is still first in the boot order."
+}
+unbook() {
+  [[ -z $(next) ]] || efibootmgr --quiet --delete-bootnext
+  [[ -z $(next) ]] || die "The next start could not be cleared."
+}
+# The same desktop process has to be there the whole time.
+desktop_stays_up() {
+  local pid end
+  until pid=$(pgrep -o -x Hyprland); do sleep 1; done
+  end=$((SECONDS + WAIT))
+  while ((SECONDS < end)); do
+    sleep 1
+    [[ -d /proc/$pid ]] || return 1
+  done
+}
+
+if [[ ${1:-} != "status" ]] && ((EUID != 0)); then
+  exec sudo "$0" "$@"
+fi
+
+case ${1:-} in
+omarchy)
+  book
+  systemctl enable --quiet "$SERVICE"
+  ;;
+gameos)
+  systemctl disable --now --quiet "$SERVICE"
+  unbook
+  echo "Every start opens GameOS."
+  ;;
+restart-gameos)
+  # Stopped first, so it cannot book Omarchy again before the restart.
+  systemctl stop "$SERVICE"
+  unbook
+  systemctl reboot
+  ;;
+status)
+  systemctl is-enabled --quiet "$SERVICE" && echo "Default: Omarchy" || echo "Default: GameOS"
+  efibootmgr | grep -E '^Boot(Current|Next|Order):'
+  ;;
+wait-and-book)
+  desktop_stays_up || die "The desktop stopped, so the next start opens GameOS."
+  book
+  ;;
+*)
+  echo "Usage: omarchy-suiplay-default omarchy|gameos|restart-gameos|status" >&2
+  exit 2
+  ;;
+esac

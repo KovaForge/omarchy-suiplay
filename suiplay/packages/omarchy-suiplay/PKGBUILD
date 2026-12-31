@@ -9,14 +9,17 @@ license=('MIT' 'GPL-3.0-or-later')
 depends=('omarchy' 'inputplumber')
 optdepends=('ayaneo-ec-dkms: fan speed readings')
 source=('omarchy-hw-suiplay'
+        'omarchy-suiplay-default'
+        'omarchy-suiplay-default.service'
         'omarchy-suiplay-setup'
         'hypr.lua'
         '24-omarchy-suiplay.yaml'
         'LICENSE')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
-  install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-setup
+  install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-setup omarchy-suiplay-default
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/system" omarchy-suiplay-default.service
   install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay" hypr.lua
   install -Dm644 -t "$pkgdir/usr/share/inputplumber/devices" 24-omarchy-suiplay.yaml
   install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE

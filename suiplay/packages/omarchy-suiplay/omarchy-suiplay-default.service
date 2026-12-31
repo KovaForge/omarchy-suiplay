@@ -1,0 +1,10 @@
+[Unit]
+Description=Book Omarchy for the next start once its desktop has proved usable
+ConditionPathExists=/sys/firmware/efi/efivars
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/omarchy-suiplay-default wait-and-book
+
+[Install]
+WantedBy=graphical.target

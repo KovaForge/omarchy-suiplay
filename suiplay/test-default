@@ -1,0 +1,86 @@
+#!/bin/bash
+
+# Checks omarchy-suiplay-default against a stand-in for the firmware and systemd.
+# Nothing on this machine changes.
+
+set -euo pipefail
+
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../test/shell.d/base-test.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export T=$tmp OMARCHY_SUIPLAY_WAIT=2
+mkdir "$tmp/bin"
+cat >"$tmp/bin/efibootmgr" <<'STUB'
+#!/bin/bash
+while (($#)); do
+  case $1 in
+  --quiet | -v) ;;
+  --bootorder) echo "$2" >"$T/order"; exit ;;
+  --bootnext) [[ -e $T/deaf ]] || echo "$2" >"$T/next"; exit ;;
+  --delete-bootnext) rm "$T/next"; exit ;;
+  *) exit 9 ;;
+  esac
+  shift
+done
+[[ ! -e $T/next ]] || echo "BootNext: $(<"$T/next")"
+echo "BootCurrent: 0001"
+echo "BootOrder: $(<"$T/order")"
+cat "$T/entries"
+STUB
+printf '#!/bin/bash\nexec "$@"\n' >"$tmp/bin/sudo"
+printf '#!/bin/bash\necho "$*" >>"$T/systemctl"\n' >"$tmp/bin/systemctl"
+# The desktop is a real process, so that it can also end.
+printf '#!/bin/bash\ncat "$T/desktop"\n' >"$tmp/bin/pgrep"
+chmod +x "$tmp"/bin/*
+export PATH="$tmp/bin:$PATH"
+# The script asks for root through sudo, which the stand-in cannot give.
+sed 's/((EUID != 0))/false/' "$ROOT/suiplay/packages/omarchy-suiplay/omarchy-suiplay-default" >"$tmp/bin/default"
+chmod +x "$tmp/bin/default"
+
+reset() {
+  rm -f "$tmp"/{next,deaf,systemctl}
+  echo "${1:-0002,0001,0000}" >"$tmp/order"
+  printf '%s\n' 'Boot0000* Windows Boot Manager	VenHw(99e2)' \
+    'Boot0001* Omarchy SuiPlay	HD(1,GPT,bbfd)/\EFI\limine\limine_x64.efi' \
+    'Boot0002* Fedora	HD(1,GPT,bbfd)/\EFI\fedora\shimx64.efi' >"$tmp/entries"
+}
+is() { [[ $(cat "$tmp/$1" 2>/dev/null) == "$2" ]] || fail "$3"; }
+
+reset; default omarchy >/dev/null
+is next 0001 "Omarchy is booked"; is order 0002,0001,0000 "the order is left alone"
+grep -q '^enable' "$tmp/systemctl" || fail "the service is on"
+pass "Omarchy becomes the default, with GameOS still first"
+
+reset 0001,0002,0000; default omarchy >/dev/null
+is order 0002,0001,0000 "GameOS goes back in front"; is next 0001 "Omarchy is booked"
+pass "GameOS is put first again when the firmware moved it"
+
+reset; sed -i /Fedora/d "$tmp/entries"
+default omarchy >/dev/null 2>&1 && fail "refuses without GameOS"
+is next "" "nothing is booked"; is systemctl "" "the service stays off"
+pass "nothing changes when GameOS has no boot entry"
+
+reset; touch "$tmp/deaf"
+default omarchy >/dev/null 2>&1 && fail "says so when the firmware ignores it"
+is systemctl "" "the service stays off"
+pass "a firmware that ignores the setting is reported"
+
+reset; sleep 30 & echo $! >"$tmp/desktop"
+default wait-and-book >/dev/null; is next 0001 "Omarchy is booked"
+kill "$(<"$tmp/desktop")"
+pass "a desktop that stays up books the next start"
+
+reset; sleep 1 & echo $! >"$tmp/desktop"; disown
+default wait-and-book >/dev/null 2>&1 && fail "a crash is noticed"
+is next "" "nothing is booked"
+pass "a desktop that stops books nothing"
+
+reset; echo 0001 >"$tmp/next"; default restart-gameos
+is next "" "Omarchy is not booked"
+[[ $(<"$tmp/systemctl") == $'stop omarchy-suiplay-default.service\nreboot' ]] || fail "the service stops before the restart"
+pass "restarting to GameOS cannot book Omarchy again"
+
+reset; echo 0001 >"$tmp/next"; default gameos >/dev/null
+is next "" "Omarchy is not booked"; grep -q '^disable --now' "$tmp/systemctl" || fail "the service is off"
+pass "GameOS becomes the default again"
