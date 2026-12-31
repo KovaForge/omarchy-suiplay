@@ -9,8 +9,27 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | 3. `omarchy-suiplay` package | Done: reviewed and tested without the device |
 | 4. `ayaneo-ec-dkms` package | Done: reviewed and tested without the device |
 | 5. Package repository | Moved to just before wave 15 |
-| 6. Backup, install scripts, first start beside GameOS | **Done:** installed beside GameOS, first start worked. The restart from Omarchy back into GameOS is still to be seen |
-| 7 to 15 | Not started |
+| 6. Backup, install scripts, first start beside GameOS | **Done:** installed beside GameOS, first start worked. GameOS opened again at the next power-on |
+| 7 to 12 | Not started |
+| 13. Omarchy becomes the default | **Done early,** at the owner's request. The checks of waves 7 to 12 are still to do |
+| 14 and 15 | Not started |
+
+## 31 December 2026, night: Omarchy is the default
+
+- **State of the device:** Omarchy runs and is the default. GameOS is first in the boot order, and Omarchy books its own next start.
+- **Next step:** find out why the first session stopped (below), then wave 7.
+
+| Step | Result |
+| --- | --- |
+| Power-on after the first session stopped | GameOS opened by itself. Boot order `0002,0001,0000` |
+| `omarchy-suiplay-default omarchy` | BootNext 0001, GameOS still first, service enabled |
+| Restart from Omarchy | Omarchy opened by itself and answered on SSH in under a minute. The firmware had used up BootNext and left the order alone |
+| After 3 minutes of desktop | BootNext 0001 again, GameOS still first |
+| Tests | `suiplay/test-default`, 8 checks against stand-ins for the firmware and systemd |
+
+- **The first session stopped without a shutdown.** After 80 minutes its log ends in the middle of normal messages, with no shutdown, sleep or kernel error. At about that moment a command over SSH switched the screen back on after the idle lock had turned it off. A freeze while the screen came back fits this, but it is not proven: holding the power button leaves the same log. Do not repeat that command before there is a way to catch the cause.
+- **Not tested:** waking the screen by touch after it has gone off, sleep, a desktop that fails on the device, and `restart-gameos` and `gameos` on the device.
+- **Still in the log:** one USB port (`usb2-port1`) reports "Cannot enable" every 4 seconds.
 
 ## 31 December 2026, evening: first start on the device
 

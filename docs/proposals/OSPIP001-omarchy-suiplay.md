@@ -51,14 +51,14 @@ Settled by the owner on 31 December 2026. The notes say how the reviewed plan me
 The owner's biggest fear is a device that stops working. This section overrides schedule, elegance and curiosity. At any point, for any reason, the owner can switch the device on, choose GameOS and hand it to a player. A step that would break that does not happen.
 
 1. **GameOS is not modified.** Omarchy gets its own btrfs subvolumes, its own folder on the EFI partition and its own boot entry. No partition is created, resized or deleted, and no GameOS file, subvolume or boot entry is changed.
-2. **GameOS stays the default** until Omarchy has had at least a week of real use and the owner changes it.
+2. **GameOS stays the default** until the owner changes it. The plan was at least a week of real use first. The owner chose Omarchy early, on 31 December 2026, with GameOS as the fall back.
 3. **A failed start falls back by itself.** GameOS stays first in the firmware's boot order, and Omarchy only ever gets the next start (`efibootmgr --bootnext`). A start that hangs or crashes has used up its one turn, so the next power cycle opens GameOS, with no rescue and no keyboard.
    - **Until the owner changes the default,** Omarchy starts only when someone picks "Restart to Omarchy". An ordinary power-on opens GameOS.
-   - **Once the owner makes Omarchy the default,** a clean shutdown or restart of Omarchy arms the following start, but only if this start was usable: the session came up, stayed up for a few minutes and was still running when the shutdown began. A clean shutdown alone proves nothing, because a device with a dead screen can still be restarted cleanly over SSH, and would come back to the same dead screen every time.
-   - The proof is a file in `/run`, so it never outlives the start it belongs to. It is not armed at login, and a session that crashes takes the file away.
-   - Arming finds the Omarchy entry by its boot file path, refuses if GameOS is not first in the order, and reads the setting back.
-   - **"Restart to GameOS" also has to stop the arming of that same shutdown.** Clearing the setting is not enough, because the shutdown runs later and would set it again.
-   - **Omarchy checks the boot order at every start** and puts GameOS first again if the firmware moved it. Some firmware puts the entry it last started in front. This cannot help a start that hangs before the check, so wave 8 reads the order after the first one-time start, before anything relies on it.
+   - **Once the owner makes Omarchy the default** (`omarchy-suiplay-default omarchy`), each start of Omarchy books the next one, but only after its desktop has run for 3 minutes without stopping. A desktop that stops within that time books nothing, and the next start opens GameOS.
+   - It books after 3 minutes and not at shutdown. A device that is switched off by force or runs out of power never shuts down cleanly, and would open GameOS after a perfectly good session. It also leaves nothing at shutdown that could undo "restart to GameOS".
+   - Booking finds both entries by their boot file path, refuses if either is missing, puts GameOS first again if the firmware moved it, and reads the setting back. Some firmware puts the entry it last started in front. This cannot help a start that hangs before the 3 minutes are over.
+   - **`omarchy-suiplay-default restart-gameos`** stops the service before it clears the setting, so Omarchy cannot be booked again before the restart. After that, every restart stays in GameOS until Omarchy is started again. `omarchy-suiplay-default gameos` makes GameOS the default again.
+   - **Known limit:** the 3 minutes prove that the desktop process runs, not that the screen shows a picture or that touch works. A session that hangs after the 3 minutes has already booked Omarchy. To get GameOS then, switch off within the first 3 minutes of the next start, or use the firmware's boot menu.
    - **What this does not cover:** both systems share one btrfs filesystem and one EFI partition. The fall back helps when Omarchy does not start, not when the filesystem is damaged or full. Then the way back is the backup and a USB stick.
    - **Known limit:** nothing in GameOS can start Omarchy. Going back needs the firmware's boot menu, and possibly a USB keyboard.
    - Whether this firmware honours the setting is tested in wave 8, including after a GameOS update.
@@ -352,6 +352,8 @@ Record it in `docs/proposals/OSPIP001-preflight.md` with the date and evidence f
 
 **Proven on this device before Omarchy becomes the default**
 
+The owner made Omarchy the default before this list was done. It still has to be done.
+
 - [ ] Screen the right way up in the boot menu, console, desktop and games
 - [ ] Touch lands where the finger is
 - [ ] Every button, stick and trigger, plus motion
@@ -421,6 +423,7 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 
 ## Changelog
 
+- 31 December 2026, owner's decision: Omarchy becomes the default before the week of real use. It books its next start after 3 minutes of desktop instead of at shutdown, which replaces the rule from the review of waves 3 and 4 below. GameOS stays first in the boot order.
 - 31 December 2026, review of waves 3 and 4: arming the next start needs a usable session and not only a clean shutdown, "Restart to GameOS" has to stop the arming, and the boot order is checked at every start.
 - 31 December 2026, owner's decision: setup starts with GitHub sign-in as soon as the device is online, and also sets up a private settings repository. See OSPIP003.
 - 31 December 2026, owner's decision: signing in with GitHub creates the Omarchy user, so Wi-Fi is the first step of setup. A local account stays as the fallback. The screen starts at scale 2, and interface size, touch and controller navigation start from Omamobile's work.
