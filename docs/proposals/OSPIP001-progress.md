@@ -14,6 +14,15 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | 13. Omarchy becomes the default | **Done early,** at the owner's request. The checks of waves 7 to 12 are still to do |
 | 14 and 15 | Not started |
 
+## 1 January 2027, morning: looking for the cause
+
+- **State of the device:** stock Omarchy firmware, `omarchy-suiplay` 0.1.0-7, lock and unlock checked again after the last restart.
+- **A clock alarm starts it from off.** After `rtcwake -m no -s 240` and a clean `poweroff` it started by itself at the alarm. Not shown: that it also does so after the kind of stop seen above.
+- **One difference found, not proven to matter:** GameOS (kernel 6.19.8, Display Core 3.2.359) loads display firmware `0x08006100`. Omarchy (kernel 7.3.11, Display Core 3.2.392) loads `0x08006500`. GameOS adds no `amdgpu` setting on its startup line, and no `amdgpu` module setting was found on either system.
+- **Trying GameOS's firmware failed:** its `dcn_3_1_4_dmcub.bin`, packed again with zstd into `/usr/lib/firmware/updates/amdgpu/`, was not loaded (error -2). The display driver stopped and the screen stayed dead, with SSH working. Removing the file, `omarchy-boot-rebuild` and a restart brought it back. Why it did not load is not known.
+- **Watch out:** `omarchy-boot-rebuild` drops a startup option that was added to `/boot/limine.conf` by hand, such as `efi_pstore.pstore_disable=0`. And a start with a failed desktop leaves the next start to GameOS: run `efibootmgr -n` with Omarchy's entry before restarting.
+- **Next step, with the owner able to press the power button:** try the same firmware uncompressed, check that it loads, then lock, switch the panel off for 75 minutes with a clock alarm set for afterwards, and switch it on.
+
 ## 1 January 2027: the long test failed, and the lock screen now only dims
 
 - **The long test failed.** Locked and dark for 75 minutes, the device still answered at 00:45:13. The command that switches the panel on answered `ok`, and nothing came after it. The device stopped and was found powered off: one short press of the power button started it at 04:01. When it went off is not known.
