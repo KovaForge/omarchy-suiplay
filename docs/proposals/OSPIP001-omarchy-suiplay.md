@@ -467,6 +467,78 @@ Implementation does not start until the first review is recorded and
 this document updated, or explicitly confirmed as standing unchanged
 in the review file.
 
+
+### Pre-flight: go / no-go before the point of no return
+
+Treat every irreversible step like a starship launch. There is a
+point of no return, and past it there is no turning back, so nobody
+crosses it on hope. The points of no return in this project are:
+resizing or deleting the GameOS partition, replacing the bootloader
+or boot entries, and wiping the internal drive. Before any of them,
+the full checklist below runs, every item is evidenced, and a single
+no-go stops the launch. "Probably fine" is a no-go.
+
+The checklist is recorded in `docs/proposals/OSPIP001-preflight.md`
+in this repo, dated, with the evidence for each item pasted or
+linked, not just ticked. The owner gives the final go. The
+implementing agent never self-authorises past a point of no return.
+
+**Backup and recovery**
+- [ ] Full disk image of the internal drive taken and stored off
+      device, checksum verified after transfer
+- [ ] Restore path rehearsed or at minimum the image mounted and
+      files read back from it, so the backup is proven, not assumed
+- [ ] GameOS image reference and version recorded, factory reset
+      behaviour known, wallet and account recovery confirmed by the
+      owner personally
+- [ ] A second machine available with SSH access and the tools to
+      recover a device that will not boot
+
+**Power and state**
+- [ ] Device on mains power, battery above 80 percent
+- [ ] Sleep and screen timeout disabled for the duration
+- [ ] Disk health checked, free space confirmed for the target
+      layout with headroom, filesystem check clean
+
+**Drivers and firmware, verified in the target system, not assumed**
+- [ ] GPU: amdgpu Phoenix1, display modes, panel transform, refresh
+- [ ] Wi-Fi: iwlwifi AX210 plus firmware package present
+- [ ] Bluetooth: AX210, pairing and controller reconnect
+- [ ] Audio: AMD ACP and HD Audio, speakers, headphone jack, mic
+- [ ] Touchscreen: Goodix, correct orientation and mapping
+- [ ] Controller: InputPlumber profile for this device, all buttons,
+      sticks, triggers, gyro IMU
+- [ ] Fan and thermals: ayaneo-ec or equivalent loaded, fan curve
+      responding, temperatures sane under load
+- [ ] Power: battery reporting, charging, suspend and resume,
+      TDP control if claimed
+- [ ] USB4 / Thunderbolt, USB-C display out if claimed, NVMe
+- [ ] Every package named in the install scripts verified to exist
+      in the target repos at the version that will be installed
+
+**Boot safety**
+- [ ] New system already booted successfully from removable media
+      or a dual-boot partition on this exact device
+- [ ] Fallback boot entry to GameOS present and tested, firmware
+      boot menu reachable, timeout long enough to use
+- [ ] Bootloader config backed up, EFI variables dumped
+- [ ] SSH keys installed and login proven on the new system before
+      it becomes the only system, network coming up unattended
+
+**Usability, end to end on the device**
+- [ ] Gaming session, desktop session, and the toggle between them
+- [ ] On-screen keyboard, Wi-Fi join, brightness, volume, sleep
+      and wake from the power button
+- [ ] At least one game installed, launched, and played with the
+      built-in controller, plus one pushed game per OSPIP002
+- [ ] No step in normal use requires a keyboard, mouse, or another
+      computer
+
+Only when every box is evidenced does the owner say go. If any item
+cannot be checked, that is itself a no-go until it can. After the
+point of no return, the first boot is verified against the same
+usability list before the launch is called successful.
+
 ### Rules of engagement
 
 - Verify on hardware before claiming anything works. A script that
