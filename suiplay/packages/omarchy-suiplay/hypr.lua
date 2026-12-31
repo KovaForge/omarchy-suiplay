@@ -5,7 +5,7 @@
 -- chosen in Omarchy's display panel loads later and wins. A rule for eDP-1 in
 -- ~/.config/hypr/monitors.lua loads earlier and does not.
 
--- The trial system lives on an external disk that can start other computers.
+-- Do nothing on any other computer.
 local file = io.open("/sys/class/dmi/id/product_name", "r")
 local product = file and file:read("*l")
 if file then
