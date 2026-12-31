@@ -98,10 +98,11 @@ Either way the device signs in by itself, so anyone holding it gets the open ses
 
 | Layer | Finding |
 | --- | --- |
-| Panel | Goodix, seen working on stock GameOS. The suspend report for this model names it `GDIX1002`. |
-| Kernel | The `goodix_ts` driver lists `GDIX1002` and handles up to 10 fingers. Omarchy's 7.4 kernel includes it, so nothing has to be added. |
-| InputPlumber | The v2 profile takes over the panel, turns touch to match the screen, and passes it on as `InputPlumber Touchscreen`. |
-| Hyprland and the Omarchy shell | Both accept touch. `omarchy-hw-touchscreen` finds the device, and `omarchy device touchscreen` turns it on or off. |
+| Panel | Goodix `GDIX1002` on I2C, bound to the `Goodix-TS` driver on stock GameOS as `/dev/input/event5` (input name `Goodix Capacitive TouchScreen`). |
+| Coordinates | The raw device reports 800x1280 in portrait, the same 5:8 aspect as the 1200x1920 panel, and 5 touch slots (5 fingers at once). |
+| Kernel | The `goodix_ts` driver lists `GDIX1002` as an alias. Omarchy's kernel includes `goodix_ts` with that alias, so nothing has to be added. |
+| InputPlumber | The v2 profile takes over the panel with `orientation: "right"`, turns touch to match the screen, and passes it on as `InputPlumber Touchscreen` with 10 slots at 800x1280. |
+| Hyprland and the Omarchy shell | Both accept touch. `udev` marks the raw device `ID_INPUT_TOUCHSCREEN=1` and `INPUT_PROP_DIRECT`. `omarchy-hw-touchscreen` finds the device, and `omarchy device touchscreen` turns it on or off. |
 
 Three things need work:
 
@@ -111,7 +112,7 @@ Three things need work:
 
 GameOS has a known fault where touch does not respond after the first start. Restarting InputPlumber fixes it. Never stop InputPlumber, because that disables every built-in control. Suspend also needs watching, since the suspend report shows touchscreen errors before and after sleep.
 
-**Test on the device:** tap all four corners and the centre in both sessions, drag a window, scroll a page, use two fingers at once, then repeat after a restart and after ten suspend cycles.
+**Test on the device:** tap all four corners and the centre in both sessions, drag a window, scroll a page, use two fingers at once, then repeat after a restart and after ten suspend cycles. Confirm whether Hyprland's own transform plus InputPlumber's `right` orientation rotates the pointer twice, as predicted above, and whether five fingers register at once.
 
 ### Sessions
 
@@ -250,6 +251,7 @@ Read off the device over SSH on stock GameOS. Nothing was modified.
 - **Identity:** `sys_vendor` Mysten Labs, Inc., `product_name` and `board_name` SuiPlay0X1, `product_family` empty, BIOS 2.19_S20 dated 19 February 2025.
 - **Compute:** Ryzen 7 7840U, Radeon 780M, 16 threads, 14GiB RAM usable. Governor is amd-pstate-epp powersave. Idle package temperature is about 38C.
 - **Storage:** 476.9GB Phison PS5021-E21 NVMe with a 600M EFI partition, a 1G `/boot`, and 475.4G of btrfs. 386G is free. The Steam library takes 54G, and there is an Epic library with one game installed.
+- **Touch:** Goodix `GDIX1002` touchscreen driven by `Goodix-TS` on `/dev/input/event5`, 800x1280 coordinates, 5 touch slots. InputPlumber's v2 profile rotates it (`orientation: "right"`) and exposes `InputPlumber Touchscreen` with 10 slots. Confirmed by reading the device over SSH; tapping it under Omarchy is still untested.
 - **Screen:** eDP-1, 1200x1920 portrait, with a Goodix touchscreen.
 - **System:** Playtron GameOS 43.20260916.0 on Fedora 43 Atomic, Nobara kernel 6.19.8. The previous version, 43.20260317.0, is kept for rollback.
 - **Controller:** the built-in pad appears as a Nintendo Pro Controller and is remapped by InputPlumber to Xbox-style pads. There is a bmi323 motion sensor, and extra keys F15 to F18 plus volume. Profiles `24-playtron-suiplay0x1_v2.yaml` and `50-suiplay_0x1.yaml` are both present.
@@ -272,7 +274,8 @@ All of these are read-only or reversible, and can be done on stock GameOS:
 - [ ] What is on the EFI partition, and is the Windows entry real or leftover?
 - [ ] How much space does GameOS use without games, and during an update?
 - [ ] Does a microSD card appear when inserted?
-- [ ] Touch: device name, driver, number of fingers, and whether it still works after suspend?
+- [x] Touch: Goodix `GDIX1002`, `Goodix-TS` driver, 5 touch slots, InputPlumber rotates it.
+- [ ] Touch: does it still work after suspend?
 - [ ] Does the fan speed up audibly under load without the driver?
 - [ ] Does the Wi-Fi card report hotspot support (`iw list`)?
 
@@ -363,6 +366,6 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 
 ## Changelog
 
-- 31 December 2026, later: work split into 15 waves that can pause for days without risk. Touch checked against source, with a fix planned for double rotation.
+- 31 December 2026, later: work split into 15 waves that can pause for days without risk. Touch checked against source and on the device over SSH: Goodix `GDIX1002` on `Goodix-TS`, 5 fingers, InputPlumber `orientation: "right"`, with a fix planned for double rotation.
 - 31 December 2026, reviewed: device support becomes one add-on package on stock Omarchy instead of a CachyOS base. External SSD trial first, then separate partitions instead of a shared one. Encryption stays on with automatic unlock. Fan, rotation, controller profile and suspend plans corrected from source. USB stick required for backup and recovery. First-run setup builds on Omarchy's own. Reverse engineering dropped as a phase. Private game names removed.
 - 31 December 2026: initial draft, recon findings, implementation brief, pre-flight checklist and settled decisions.
