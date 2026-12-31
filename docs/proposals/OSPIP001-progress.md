@@ -12,6 +12,11 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 | 6. Backup, install scripts, first start beside GameOS | **Half done:** scripts written and tested without the device. Backup and first start wait for the owner |
 | 7 to 15 | Not started |
 
+## 31 December 2026, evening: review of waves 3 and 4
+
+- The packages are unchanged. The rules for the automatic fall back changed, see Review 4 in the [review file](OSPIP001-review-opus.md) and point 3 of the [safety guarantee](OSPIP001-omarchy-suiplay.md#safety-guarantee).
+- **For wave 6:** after the first one-time start of Omarchy, read the boot order before starting it again. GameOS must still be first.
+
 ## 31 December 2026, evening: the scripts of wave 6
 
 - **State of the device:** unchanged. Nothing in this sitting connected to it.
