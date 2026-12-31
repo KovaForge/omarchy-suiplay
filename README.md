@@ -47,6 +47,8 @@ Proposals:
   pre-flight checklist
 - [OSPIP002: Game onboarding](docs/proposals/OSPIP002-game-onboarding.md),
   the `game.yaml` manifest and `oma-push` deploy tool
+- [OSPIP003: GitHub-first setup](docs/proposals/OSPIP003-github-first-run-and-settings.md),
+  sign in with GitHub, with a private repository for your settings
 
 ## SuiPlay0X1 hardware
 

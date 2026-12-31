@@ -102,7 +102,7 @@ GameOS does not encrypt its drive, and Omarchy shares that partition, so Omarchy
 The device signs in by itself, so anyone holding it gets the open session. It should therefore hold little of value:
 
 - SSH and tailnet access are inbound only. The device gets no keys or permission to reach other machines.
-- No GitHub token is kept on it.
+- The only GitHub access kept on it is to the owner's settings repository, and only if they set one up (OSPIP003).
 - Administrator actions still ask for the account password.
 
 ### Hardware support
@@ -182,7 +182,7 @@ Omarchy already creates the owner's account on first boot when it is installed w
 
 An on-screen keyboard is the fallback for every step. **"Continue without GitHub" stays available**, small but visible: a device must not be useless because GitHub or the Wi-Fi is down, and forcing an online account is what people dislike most about the Windows version. The GitHub account can be linked later.
 
-**How the sign-in works.** GitHub's device flow needs only the public client ID, so no secret ships in this public repository. The owner registers the OAuth app and turns the device flow on. It asks for no repository access, and the token is thrown away after the account is made. The account is pinned to GitHub's account ID and not to the name, because names can change hands. Omarchy's `omarchy security ssh sync` already works that way.
+**How the sign-in works**, and the private settings repository that comes with it, is in [OSPIP003](OSPIP003-github-first-run-and-settings.md). No secret ships in this public repository, and signing in alone gives no access to the owner's repositories. The account is pinned to GitHub's account ID and not to the name, because names can change hands. Omarchy's `omarchy security ssh sync` already works that way.
 
 **Losing the GitHub account must not lock the device, and taking it over must not open it.** After setup the local password decides, and new SSH keys on GitHub are not trusted without a yes on the device.
 
@@ -271,7 +271,7 @@ The work is split into waves, and stopping after any wave must be safe. The quot
 | 11 | `oma-push` and the first game, from OSPIP002 | Yes | Games are separate from the system |
 | 12 | One week of real use, with the pre-flight list below completed | Yes | Nothing changes |
 | 13 | Omarchy becomes the default, if the owner says so | Yes, boot order only | Undone with one command |
-| 14 | Phone setup page for Wi-Fi, sign in with GitHub to create the user, then the security review | Yes | Optional for the owner's own device |
+| 14 | Phone setup page for Wi-Fi, sign in with GitHub to create the user, private settings repository (OSPIP003), then the security review | Yes | Optional for the owner's own device |
 | 15 | Install guide and upstream fixes | No | Only documents and pull requests |
 
 The state of each wave is in the [progress file](OSPIP001-progress.md).
@@ -417,6 +417,7 @@ Following `docs/suiplay-install.md`, a SuiPlay0X1 starts in the gaming session w
 
 ## Changelog
 
+- 31 December 2026, owner's decision: setup starts with GitHub sign-in as soon as the device is online, and also sets up a private settings repository. See OSPIP003.
 - 31 December 2026, owner's decision: signing in with GitHub creates the Omarchy user, so Wi-Fi is the first step of setup. A local account stays as the fallback. The screen starts at scale 2, and interface size, touch and controller navigation start from Omamobile's work.
 - 31 December 2026, owner's choice: the install runs over SSH from GameOS into subvolumes on the existing partition. No external drive, no shrinking, no new partitions, and no disk encryption. The backup moves before the first start.
 - 31 December 2026, second review: reviewed plan restored after an older draft had been saved over it, with the safety guarantee and prior art from that draft kept. Controller plan corrected: Arch's own profile already handles the buttons, and Playtron's would have broken them. Touch no longer goes through InputPlumber, which removes the double rotation. Fan driver confirmed to build unchanged on both Omarchy kernels. Automatic fall back to GameOS added. Package repository moved to the end. Hardware facts moved to HARDWARE.md.
