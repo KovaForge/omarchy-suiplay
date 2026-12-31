@@ -79,6 +79,8 @@ Not on this device: a fingerprint reader, a camera, and S3 sleep (only `s2idle`)
 ## Storage
 
 - 600M EFI partition with 592M free, 1G `/boot`, and 475.4G of btrfs with 386G free.
+- GameOS has the EFI partition (`nvme0n1p1`) at `/boot/efi`, with only `EFI/BOOT` and `EFI/fedora` on it. `/boot` is `nvme0n1p2`, ext4. The btrfs partition is `nvme0n1p3`: subvolume `root` is mounted read-only at `/sysroot`, and `home` at `/var/home`. `/` itself is not btrfs.
+- SELinux is enforcing. GameOS has no `sgdisk` or `arch-chroot`, and sudo asks for a password.
 - GameOS takes about 23GB for its current and previous versions, Steam 54GB, and other games 13GB.
 
 ## Power and sleep
@@ -104,4 +106,5 @@ Not in the first version. If battery life or heat turns out to need it, `ryzenad
 
 - UEFI, Secure Boot off and in Setup Mode. The boot timeout is 1 second.
 - Boot order: GameOS (named "Fedora"), Windows Boot Manager, CD, removable device, network. The Windows entry is a firmware stub that points at no disk.
+- GameOS is entry `0002` and starts `shimx64.efi`. The order is `0002,0000,0003,0004,0005`.
 - **Unknown:** whether the built-in controls work in the firmware or boot menus.
