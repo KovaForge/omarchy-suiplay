@@ -10,6 +10,7 @@
 | `install/` | Builds Omarchy, backs GameOS up, and installs Omarchy beside it over SSH. Start with the [runbook](install/runbook.md). |
 | `test` | Checks the device guard and the setup command. Needs no device. |
 | `test-touch` | Checks the shell patches for touch. Needs no device. |
+| `test-config` | Checks the GitHub sign-in and the settings repository. Needs no device and no network. |
 
 ## Build the packages
 
@@ -35,6 +36,14 @@ omarchy suiplay setup
 The headers come first, because without them the fan driver is silently not built.
 
 Then restart. The setup command refuses to run on any other machine.
+
+## Keep the settings on GitHub
+
+```bash
+omarchy suiplay config
+```
+
+Signs in with a code on the phone and saves the settings to `<you>/omarchy-suiplay-config`, a private repository in your own account. `save`, `restore`, `status` and `sign-out` are the separate steps. What is saved, and the rules: [OSPIP003](../docs/proposals/OSPIP003-github-first-run-and-settings.md).
 
 ## Undo
 

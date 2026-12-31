@@ -1,6 +1,6 @@
 # OSPIP003: GitHub-first setup and a private settings repository
 
-Status: Draft, 31 December 2026. Not built. Needs a security review before anyone else uses it.
+Status: 31 December 2026. The GitHub App exists and `omarchy suiplay config` is built and tested without the device. Not used with a real account yet, and the first-run screens are not built. Needs a security review before anyone else uses it.
 Depends on: OSPIP001, a working Omarchy on the device (wave 14)
 
 ## Summary
@@ -12,7 +12,7 @@ The first thing a new owner does is sign in with GitHub. That creates the Omarch
 1. **Wi-Fi**, only when the device is not online yet. The phone does the typing, as described in OSPIP001.
 2. **Sign in with GitHub.** The device shows a code, and the owner approves it on the phone.
 3. **Your settings.**
-   - No settings repository yet: the phone opens GitHub's new-repository page with the name, "private" and our template filled in. The owner taps Create, then allows our app on that one repository.
+   - No settings repository yet: the phone opens GitHub's new-repository page with the name and "private" filled in. The owner taps Create, then allows our app on that one repository.
    - A repository is there already: "Use the settings from this repository?", with a list of what would change.
    - "Not now" is always there. The device works without it.
 4. **A password or PIN** for this device.
@@ -51,14 +51,36 @@ It is a list of allowed files, not a copy of the home folder with some files lef
 - **Settings are code.** A Hyprland file can start programs, so whoever can write to the repository could run commands on the device. Changes that come from GitHub are shown and need a yes. Nothing is applied in the background.
 - **The device only sends its own changes**, as normal commits, so every older version can be brought back.
 - **Losing GitHub does not matter to a working device.** The settings on the device are the ones in use. The repository is a copy.
-- **Signing out** on the device removes its access. The owner can also remove the app on GitHub, which cuts off every device.
+- **Signing out** on the device deletes its sign-in there. GitHub ends an access from the outside only with a secret, which a public program cannot have. So the owner removes the app on GitHub to cut off every device.
 - Two devices that changed the same setting: the owner picks. Nothing is merged silently.
+
+## The GitHub App
+
+[Omarchy-SuiPlay](https://github.com/apps/omarchy-suiplay), owned by KovaForge, registered on 31 December 2026. Contents (read and write), and metadata (read), which GitHub always adds. Any account can install it. Sign-in by code is on, access expires, there is no webhook, and no secret or private key was made. Its client ID is in the command and is not a secret.
+
+The registration form also has a permission to create repositories. It would save the owner the first tap, and it is left out: the app should not be able to do more than write to one repository.
+
+## How the command works
+
+| Command | What it does |
+| --- | --- |
+| `omarchy suiplay config` | Everything below in order, for the first time |
+| `sign-in` | Shows the code, waits for the yes on the phone |
+| `save` | Sends the listed files as one commit. Stops when something looks like a password or a key |
+| `restore` | Shows what GitHub would change here, and asks. Keeps the old files |
+| `status`, `sign-out` | What is connected, and the end of it |
+
+- The sign-in is in `~/.local/state/omarchy-suiplay/github.json`, readable by its user only. Programs of the same user can read it, as with other command line tools.
+- It refuses a repository that is public, or that is not in the account that signed in.
+- The check for secrets knows names such as `password` and the usual shapes of keys. A password alone on a line, without a name, is not recognised.
+- Nothing is saved or restored in the background.
+- The package list is saved and compared, and nothing is installed from it.
 
 ## Order of work
 
-1. The owner registers the GitHub App: device flow on, one permission (contents, read and write).
-2. A public template repository with the default settings and a short explanation.
-3. `omarchy-suiplay-config`, with `status`, `save` and `restore`. Built and tested without the device.
+1. ~~The owner registers the GitHub App.~~ Done.
+2. ~~A public template repository.~~ Not needed: the first save writes the explanation.
+3. ~~`omarchy-suiplay-config`.~~ Built and tested without the device. Next: use it on the device with a real account.
 4. The setup screens, together with the phone page of OSPIP001 wave 14.
 5. Security review: sign-in, stored access, the restore step, and what is uploaded.
 
