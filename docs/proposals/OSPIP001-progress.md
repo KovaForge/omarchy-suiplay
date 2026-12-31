@@ -17,7 +17,7 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 ## 31 December 2026, night: keyboard and unlocking by touch
 
 - **State of the device:** unchanged. This is not installed on it yet.
-- **Next step:** install `omarchy-suiplay` 0.1.0-6, restart, and unlock by hand with a keyboard plugged in as the way back.
+- **Next step:** install `omarchy-suiplay` 0.1.0-6 and try it on the unlocked desktop. **Do not lock the device yet:** the lock screen turns the display off after 5 seconds without input and on again at the next touch, and the first session may have frozen at that. Unlock by hand, with a keyboard plugged in, only after the screen-off test.
 
 Tested by simulated taps on a hidden 960x600 desktop, with the device's Hyprland version and Omarchy shell:
 
