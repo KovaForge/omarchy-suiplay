@@ -206,3 +206,104 @@ omarchy-refresh-config hypr/hyprland.lua
 ```
 
 This copies `$OMARCHY_PATH/config/hypr/hyprland.lua` to `~/.config/hypr/hyprland.lua`. The argument must be a plain relative path: an absolute path or any `..` segment is rejected before anything is copied. That check is lexical, so a symlink under `~/.config` is still followed and its target rewritten — which is what keeps symlink-managed dotfiles working.
+
+# Omarchy-SuiPlay (OSP): hardware-in-the-loop verification
+
+This fork targets the SuiPlay0X1 handheld. Read
+`docs/proposals/OSPIP001-omarchy-suiplay.md` first, then
+`docs/HARDWARE.md`, the live-probed hardware map with a go/no-go
+rating per subsystem. Work from those documents, not assumptions.
+This is a public repository: never commit personal details, names,
+network addresses, SSIDs, or MAC addresses.
+
+## The device is part of the development loop
+
+The target device is continuously connected to the development
+machine over the LAN while OSP is being built. That is deliberate:
+implementation is verified against the real hardware progressively,
+not in one big test at the end. An agent working on OSP is expected
+to use that connection as a matter of routine.
+
+- Before writing code for a subsystem, probe the device for its
+  current state (sysfs, /proc, journal, `lsusb`, `lspci`, input
+  devices, power supply, hwmon) and compare against
+  `docs/HARDWARE.md`. If reality differs from the document, reality
+  wins: update the document in the same commit.
+- After implementing a change, deploy it to the device and verify
+  the observable effect on the hardware itself: the sysfs value
+  changed, the fan RPM responded, the input event arrived, the
+  display rotated, the service is active, the journal is clean.
+  "It compiles" and "it works in a VM" are not verification.
+- Record the evidence. Paste or link the probe output in the commit
+  message, the pre-flight file, or HARDWARE.md, dated. A tick
+  without evidence does not count.
+- Verify incrementally, smallest change first. One subsystem, one
+  deploy, one check. If a check fails, stop and fix or revert that
+  step before stacking more changes on top of it.
+- Re-probe after every reboot, suspend/resume cycle, and update.
+  Handheld hardware fails at state transitions, not at steady
+  state. Suspend/resume, Wi-Fi reconnect, controller re-enumeration,
+  and battery reporting get checked every time, not once.
+- Keep a baseline. Capture known-good probe output (temperatures,
+  link rates, battery draw, input devices) before a change so the
+  after state can be diffed against it. Regressions are found by
+  comparison, not memory.
+
+## Safety contract
+
+The owner's biggest fear is a device that no longer works. OSP is
+built so that cannot happen, and no agent may trade that away for
+speed.
+
+- GameOS is never modified. OSP installs beside it in its own btrfs
+  subvolume with its own EFI boot entry. GameOS partitions,
+  deployments, and boot entry are not resized, patched, or deleted
+  until OSP is mastered and the owner separately decides, through
+  the pre-flight in OSPIP001.
+- GameOS stays the default boot until the owner flips it personally
+  after a week of real use. Automatic fallback returns the default
+  to GameOS if OSP fails to reach a healthy session.
+- Points of no return (resizing or deleting GameOS space, replacing
+  the bootloader, wiping the internal drive) require the completed
+  pre-flight checklist with evidence and the owner's explicit go.
+  An agent never self-authorises one. "Probably fine" is a no-go.
+  An uncheckable item is a no-go.
+- Before the first internal write: a full device image exists off
+  the device, checksum verified, restore rehearsed by mounting and
+  reading it back. Deleting OSP and booting GameOS is tested, not
+  assumed.
+- The installer is allowlisted to its own subvolume, boot entry,
+  and files, dry-run first, and refuses to run on a DMI mismatch,
+  on battery power, without a verified backup, or without
+  pre-flight evidence.
+- No opening the device. No firmware flashing. Wallet, zkLogin,
+  PACT attestation, and calibration data are never touched.
+- Probing is read-only by default. Anything that writes to the
+  device beyond OSP's own subvolume and boot entry needs the
+  owner's go first, stated plainly with what will change.
+- Announce screen-visible effects before causing them (reboot,
+  display rotation, session switch) so the owner is never surprised
+  by their own device.
+- If in doubt, stop. A device left booting GameOS with the project
+  paused is a success compared to a dead device. The owner decides.
+
+## Working rules
+
+- Small fork diff. Track upstream Omarchy; device-specific work
+  lives in clearly named files (`bin/omarchy-hw-suiplay`,
+  `install/hardware/suiplay.sh`, `docs/HARDWARE.md`, FORK.md).
+- Fully self-sufficient: OSP packages or pins everything it needs
+  (kernel config and patches, InputPlumber profile, fan control,
+  TDP presets, sessions, first-run). Provenance goes in FORK.md.
+  Send useful pieces upstream and drop carried patches when merged.
+- Commit and push finished work without asking. Never force-push a
+  shared branch without the owner's say-so. Pull and rebase before
+  pushing; other agents work in this repo too.
+- Reverse engineering (REA or similar) is for black boxes only:
+  fan/TDP interfaces, controller quirks, undocumented behaviour.
+  Never the wallet, keys, or attestation.
+- First run, in order: QR Wi-Fi provisioning so the device is
+  online in the first minute, account creation (username and
+  password, GitHub sign-in optional, SSH keys imported), then
+  updates and games. Autologin after setup. Controller and
+  on-screen keyboard are the fallback, never the primary path.
