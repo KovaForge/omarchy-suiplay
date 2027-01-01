@@ -26,6 +26,7 @@ jobs:
       - run: suiplay/test
       - run: suiplay/test-default
       - run: suiplay/test-touch
+      - run: suiplay/test-dpad
       - run: suiplay/test-config
 
   disk-image:

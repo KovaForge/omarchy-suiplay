@@ -5,11 +5,12 @@
 | Path | What it does |
 | --- | --- |
 | `probe` | Read-only hardware report. Run it on the device, or with `suiplay/probe user@device`. |
-| `packages/omarchy-suiplay` | Detects the device, turns the screen, adds an on-screen keyboard that also works on the lock screen, dims the panel on the lock screen where Omarchy would switch it off, and corrects the controller's motion sensor. |
+| `packages/omarchy-suiplay` | Detects the device, turns the screen, makes the D-pad work as the arrow keys, adds an on-screen keyboard that also works on the lock screen, dims the panel on the lock screen where Omarchy would switch it off, and corrects the controller's motion sensor. |
 | `packages/ayaneo-ec-dkms` | Fan speed readings, until Omarchy's kernel has them. |
 | `install/` | Builds Omarchy, backs GameOS up, and installs Omarchy beside it over SSH. Start with the [runbook](install/runbook.md). |
 | `test` | Checks the device guard and the setup command. Needs no device. |
 | `test-touch` | Checks the patches for touch and for dimming instead of panel off. Needs no device. |
+| `test-dpad` | Checks the D-pad as arrow keys. Needs no device. |
 | `test-config` | Checks the GitHub sign-in and the settings repository. Needs no device and no network. |
 
 ## Build the packages

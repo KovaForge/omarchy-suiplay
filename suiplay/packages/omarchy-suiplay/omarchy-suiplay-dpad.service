@@ -1,0 +1,16 @@
+[Unit]
+Description=D-pad as arrow keys on the SuiPlay0X1
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionEnvironment=WAYLAND_DISPLAY
+# The controller goes away while InputPlumber restarts: keep trying.
+StartLimitIntervalSec=0
+
+[Service]
+ExecCondition=/usr/bin/omarchy-hw-suiplay
+ExecStart=/usr/bin/omarchy-suiplay-dpad
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target
