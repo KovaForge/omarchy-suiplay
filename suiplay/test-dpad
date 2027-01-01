@@ -1,0 +1,56 @@
+#!/bin/bash
+
+# Checks the D-pad to arrow keys service without a SuiPlay0X1: controller events
+# go in through a pipe, and stand-ins take the place of Hyprland and wtype.
+
+set -euo pipefail
+
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../test/shell.d/base-test.sh"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+dpad="$ROOT/suiplay/packages/omarchy-suiplay/omarchy-suiplay-dpad"
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/hyprctl" <<STUB
+#!/bin/bash
+cat "$tmp/\$1"
+STUB
+printf '#!/bin/bash\necho "$2" >>%q\n' "$tmp/typed" >"$tmp/bin/wtype"
+chmod +x "$tmp"/bin/*
+export PATH="$tmp/bin:$PATH"
+
+window() { printf '{"fullscreen": %s}\n' "$1" >"$tmp/activewindow"; }
+layer() { printf '{"eDP-1": {"levels": {"3": [{"namespace": "%s"}]}}}\n' "$1" >"$tmp/layers"; }
+event() { python3 -c 'import struct,sys; sys.stdout.buffer.write(struct.pack("qqHHi",0,0,*map(int,sys.argv[1:])))' "$@"; }
+tap() { event 3 "$1" "$2"; event 3 "$1" 0; }
+# Runs the service on the events of a function, and prints what was typed.
+typed() {
+  : >"$tmp/typed"
+  "$@" | OMARCHY_SUIPLAY_PAD=/dev/stdin "$dpad"
+  paste -sd' ' "$tmp/typed"
+}
+
+window 0
+layer none
+four() { tap 16 -1; tap 17 -1; tap 16 1; tap 17 1; event 1 304 1; event 3 0 -32000; }
+[[ $(typed four) == "Left Up Right Down" ]] || fail "the four directions are the four arrows, and nothing else is typed" "$(typed four)"
+pass "the four directions are the four arrows, and nothing else is typed"
+
+held() { event 3 17 1; sleep 0.8; event 3 17 0; sleep 0.3; }
+typed held >/dev/null
+count=$(wc -l <"$tmp/typed")
+((count >= 4 && count <= 12)) || fail "a held direction repeats, and stops on release" "typed $count times"
+pass "a held direction repeats, and stops on release"
+
+window 2
+one() { tap 17 1; }
+[[ -z $(typed one) ]] || fail "a full screen app gets no arrows"
+layer omarchy-menu
+[[ $(typed one) == "Down" ]] || fail "the menu over a full screen app gets them"
+pass "a full screen app gets no arrows, but the menu over it does"
+
+window 1
+layer none
+[[ $(typed one) == "Down" ]] || fail "a maximized window gets arrows"
+pass "a maximized window gets arrows"

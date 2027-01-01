@@ -1,6 +1,6 @@
 # OSPIP004: our patches
 
-Status: record, current on 1 January 2027 for `omarchy-suiplay` 0.1.0-7 on Omarchy 4.6.3.
+Status: record, current on 1 January 2027 for `omarchy-suiplay` 0.1.0-8 on Omarchy 4.6.3.
 
 Every change we make to software we did not write is listed here. Add, change or remove the entry in the same commit as the patch.
 
@@ -30,6 +30,7 @@ These leave Omarchy's files as they are.
 | `hypr.lua` | Screen and touch rotation, scale, the Quick Access and RC buttons, the keyboard above the lock screen |
 | `omarchy-suiplay-fcitx5.conf` | fcitx5 does not start, because the on-screen keyboard is the one input method |
 | `omarchy-suiplay.gschema.override` | Switches the on-screen keyboard on |
+| `omarchy-suiplay-dpad` and its service | The D-pad types arrow keys, except over a full screen app |
 | `omarchy-suiplay-setup` | Adds the boot option that turns the boot screens |
 | `24-omarchy-suiplay.yaml`, `omarchy-suiplay-buttons.yaml` | Controller profile and button map |
 

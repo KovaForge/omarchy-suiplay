@@ -1,0 +1,83 @@
+#!/usr/bin/python3 -I
+# omarchy:summary=Make the SuiPlay0X1's D-pad work as the arrow keys
+# omarchy:hidden=true
+
+# Reads the controller without taking it, so games still get the D-pad. No arrow
+# is typed while a full screen app is in front, or a game would get every press
+# twice. The Omarchy menu over such an app does get them.
+
+import glob
+import json
+import os
+import select
+import struct
+import subprocess
+import sys
+import time
+
+PAD = "Microsoft X-Box One Elite 2 pad"  # InputPlumber's controller
+EVENT = "qqHHi"
+SIZE = struct.calcsize(EVENT)
+EV_ABS, HAT_X, HAT_Y = 3, 16, 17
+KEYS = {(HAT_X, -1): "Left", (HAT_X, 1): "Right", (HAT_Y, -1): "Up", (HAT_Y, 1): "Down"}
+DELAY, INTERVAL = 0.4, 0.05  # a held direction repeats, as a held key does
+
+
+def find_pad():
+    for path in glob.glob("/sys/class/input/event*/device/name"):
+        with open(path) as name:
+            if name.read().strip() == PAD:
+                return "/dev/input/" + path.split("/")[4]
+    sys.exit("no controller yet")
+
+
+def ask(what):
+    out = subprocess.run(["hyprctl", what, "-j"], capture_output=True, text=True, timeout=2).stdout
+    return json.loads(out or "{}")
+
+
+def wanted():
+    try:
+        if not ask("activewindow").get("fullscreen", 0) & 2:
+            return True
+        return any(
+            layer.get("namespace") == "omarchy-menu"
+            for monitor in ask("layers").values()
+            for level in monitor.get("levels", {}).values()
+            for layer in level
+        )
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+
+
+def press(key):
+    subprocess.run(["wtype", "-k", key], timeout=2)
+
+
+def main():
+    held = {}  # axis: key, the latest last
+    due = None
+    with open(os.environ.get("OMARCHY_SUIPLAY_PAD") or find_pad(), "rb", buffering=0) as pad:
+        while True:
+            wait = None if due is None else max(0, due - time.monotonic())
+            if not select.select([pad], [], [], wait)[0]:
+                press(list(held.values())[-1])
+                due = time.monotonic() + INTERVAL
+                continue
+            data = pad.read(SIZE)
+            if len(data) < SIZE:
+                return
+            _, _, kind, code, value = struct.unpack(EVENT, data)
+            if kind != EV_ABS or code not in (HAT_X, HAT_Y):
+                continue
+            held.pop(code, None)
+            due = None
+            if (code, value) in KEYS and wanted():
+                held[code] = KEYS[code, value]
+                press(held[code])
+            if held:
+                due = time.monotonic() + DELAY
+
+
+if __name__ == "__main__":
+    main()
