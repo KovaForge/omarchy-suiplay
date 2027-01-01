@@ -1,0 +1,15 @@
+--- a/plugins/menu/Menu.qml
++++ b/plugins/menu/Menu.qml
+@@ -1633,8 +1633,10 @@
+             anchors.right: parent.right
+             anchors.verticalCenter: parent.verticalCenter
+             keyHandler: keyCatcher
+-            // Input-method commits bypass key handling, so the dialog has to refuse them here.
+-            readOnly: root.deleteConfirmOpen
++            // Read only, so that opening the menu does not bring up the on-screen
++            // keyboard: a tap on one of its keys would close the menu (Omarchy
++            // issue 9029). Keys still filter, through the key handler.
++            readOnly: true
+             color: root.foreground
+             font.family: root.fontFamily
+             font.pixelSize: Style.font.heading

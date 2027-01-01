@@ -14,13 +14,13 @@ package="$ROOT/suiplay/packages/omarchy-suiplay"
 export OMARCHY_SUIPLAY_DEFAULTS="$tmp/shell/default" OMARCHY_DMI_PATH="$tmp/dmi" OMARCHY_SUIPLAY_SHELL="$tmp/shell" OMARCHY_SUIPLAY_BIN="$tmp/shell/bin" OMARCHY_SUIPLAY_PATCHES="$package" PATH="$package:$PATH"
 mkdir -p "$tmp"/{dmi,shell,stock}
 device() { printf 'Mysten Labs, Inc.\n' >"$tmp/dmi/sys_vendor"; printf '%s\n' "$1" >"$tmp/dmi/product_name"; }
-files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml bin/omarchy-brightness-display default/omarchy-menu.jsonc)
+files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml bin/omarchy-brightness-display default/omarchy-menu.jsonc plugins/menu/Menu.qml)
 
 # This branch can be ahead of the Omarchy release that the patches are for. Then
 # point SUIPLAY_STOCK_SHELL at that release's shell to test the patching too. The
 # disk image build always does it, on the release itself.
 stock=${SUIPLAY_STOCK_SHELL:-$ROOT/shell}
-for file in "${files[@]:0:3}"; do
+for file in "${files[@]:0:3}" "${files[5]}"; do
   install -Dm644 "$stock/$file" "$tmp/stock/$file"
 done
 # Omarchy 4.6.3's own copy: the one in this branch is already newer.

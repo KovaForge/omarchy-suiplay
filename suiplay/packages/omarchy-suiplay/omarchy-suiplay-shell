@@ -6,7 +6,8 @@
 
 # Small patches for Omarchy's own files, until Omarchy has its own fixes: three
 # for touch in the shell, one that dims the panel instead of switching it off,
-# and one that adds the close entries to the menu.
+# one that adds the close entries to the menu and one that keeps the keyboard
+# out of it.
 # A patch goes in only when the file is exactly the one it was made for: after an
 # Omarchy update that changed it, the stock file stays and this says so.
 
@@ -23,6 +24,7 @@ known=(
   "notification-swipe $shell/plugins/notifications/Toast.qml ff642d710e740de9ba6a2bd601b6319afa44d04f3af21c8dcc580e00b6f690aa"
   "dim-on-lock $bin/omarchy-brightness-display f55f1b10bec427b5ab8ef45befe9c81504dd3f7078c9dac7f953094043dd6c22"
   "close-menu $defaults/omarchy-menu.jsonc 7b9177f205338c3c5a4473f1fd901accd65cbc2d80e0c01a8ae8b7ef1378b8ee"
+  "menu-keyboard $shell/plugins/menu/Menu.qml 91904f29dc94ed226506883ea9430c9fc0ac9cfd4b0e0e4eb676f649675e5c0e"
 )
 
 work=$(mktemp -d)

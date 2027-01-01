@@ -9,7 +9,7 @@
 | `packages/ayaneo-ec-dkms` | Fan speed readings, until Omarchy's kernel has them. |
 | `install/` | Builds Omarchy, backs GameOS up, and installs Omarchy beside it over SSH. Start with the [runbook](install/runbook.md). |
 | `test` | Checks the device guard and the setup command. Needs no device. |
-| `test-touch` | Checks the patches for touch, for dimming instead of panel off and for the close entries in the menu. Needs no device. |
+| `test-touch` | Checks the patches for touch, for dimming instead of panel off, and the menu's close entries and keyboard. Needs no device. |
 | `test-dpad` | Checks the D-pad as arrow keys. Needs no device. |
 | `test-config` | Checks the GitHub sign-in and the settings repository. Needs no device and no network. |
 
