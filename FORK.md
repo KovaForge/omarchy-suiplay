@@ -14,6 +14,8 @@ A device gets Omarchy itself from Omarchy's own packages, so a change to `bin/`,
 
 ## Carried pieces
 
+[OSPIP004](docs/proposals/OSPIP004-patches.md) records every patch in detail. Update it with the patch.
+
 | Piece | Comes from | Changed here | Dropped when |
 | --- | --- | --- | --- |
 | Fan driver `ayaneo-ec` | Linux, merge commit `47c288728a64` for 7.5 (GPL-2.0-or-later) | Nothing | Omarchy's kernel is 7.5, or carries the SuiPlay0X1 entry |
