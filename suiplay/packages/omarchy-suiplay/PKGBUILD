@@ -1,6 +1,6 @@
 pkgname=omarchy-suiplay
 pkgver=0.1.0
-pkgrel=10
+pkgrel=11
 pkgdesc='Screen, touch and controller support for the SuiPlay0X1 handheld on Omarchy'
 arch=('any')
 url='https://github.com/KovaForge/omarchy-suiplay'
@@ -27,6 +27,7 @@ source=('omarchy-hw-suiplay'
         'close-menu.patch'
         'dim-on-lock.patch'
         'lock-keyboard.patch'
+        'menu-keyboard.patch'
         'notification-swipe.patch'
         'panel-keyboard.patch'
         'us_wide.yaml'
@@ -34,7 +35,7 @@ source=('omarchy-hw-suiplay'
         '24-omarchy-suiplay.yaml'
         'omarchy-suiplay-buttons.yaml'
         'LICENSE')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
   install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-config omarchy-suiplay-setup omarchy-suiplay-default omarchy-suiplay-dim omarchy-suiplay-dpad omarchy-suiplay-shell
@@ -49,7 +50,7 @@ package() {
   install -Dm644 omarchy-suiplay.gschema.override "$pkgdir/usr/share/glib-2.0/schemas/90_omarchy-suiplay.gschema.override"
   install -Dm644 omarchy-suiplay-shell.hook "$pkgdir/usr/share/libalpm/hooks/omarchy-suiplay-shell.hook"
   install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay" hypr.lua
-  install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay/patches" close-menu.patch dim-on-lock.patch lock-keyboard.patch notification-swipe.patch panel-keyboard.patch
+  install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay/patches" close-menu.patch dim-on-lock.patch lock-keyboard.patch menu-keyboard.patch notification-swipe.patch panel-keyboard.patch
   install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay/keyboards" us_wide.yaml
   install -Dm644 -t "$pkgdir/usr/share/inputplumber/devices" 24-omarchy-suiplay.yaml
   install -Dm644 -t "$pkgdir/usr/share/inputplumber/capability_maps" omarchy-suiplay-buttons.yaml

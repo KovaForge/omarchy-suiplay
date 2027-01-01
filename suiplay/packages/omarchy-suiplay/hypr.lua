@@ -29,8 +29,50 @@ if product == "SuiPlay0X1" then
 
   -- RC (F22) shows or hides that keyboard, also on the lock screen.
   -- Omarchy reads the same key as "touchpad on", which this device does not have.
+  -- A keyboard that was already up when an app went full screen stays behind it,
+  -- while still counting as shown. Hyprland draws a newly shown one above the app,
+  -- so RC hides that one and shows it again.
+  local function covered_by_full_screen()
+    local window = hl.get_active_window()
+    if not window or window.fullscreen ~= 2 then
+      return false
+    end
+    for _, layer in ipairs(hl.get_layers()) do
+      if layer.namespace == "osk" and layer.mapped and not layer.above_fullscreen then
+        return true
+      end
+    end
+    return false
+  end
+  local function keyboard_button()
+    local osk = "sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0"
+    local toggle = "case $(busctl --user get-property " .. osk .. " Visible) in 'b true') show=false ;; *) show=true ;; esac; busctl --user call " .. osk .. " SetVisible b $show"
+    local again = "busctl --user call " .. osk .. " SetVisible b false; sleep 0.5; busctl --user call " .. osk .. " SetVisible b true"
+    hl.exec_cmd("omarchy-suiplay-dim restore; " .. (covered_by_full_screen() and again or toggle))
+  end
   hl.unbind("XF86TouchpadOn")
-  hl.bind("code:200", hl.dsp.exec_cmd("omarchy-suiplay-dim restore; osk='sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0'; case $(busctl --user get-property $osk Visible) in 'b true') show=false ;; *) show=true ;; esac; busctl --user call $osk SetVisible b $show"), { locked = true, description = "On-screen keyboard" })
+  hl.bind("code:200", keyboard_button, { locked = true, description = "On-screen keyboard" })
+
+  -- Over a full screen app Hyprland draws that app alone, without the keyboard's
+  -- layer. An app that is not quite opaque turns this shortcut off, so while the
+  -- keyboard is up a full screen app is 99.9% opaque, and otherwise untouched.
+  local see_through = hl.window_rule({ match = { fullscreen = true }, opacity = "0.999 override 0.999 override 0.999 override" })
+  -- A reload of these settings can happen while the keyboard is up.
+  local up = false
+  for _, layer in ipairs(hl.get_layers()) do
+    up = up or (layer.namespace == "osk" and layer.mapped)
+  end
+  see_through:set_enabled(up)
+  hl.on("layer.opened", function(layer)
+    if layer.namespace == "osk" then
+      see_through:set_enabled(true)
+    end
+  end)
+  hl.on("layer.closed", function(layer)
+    if layer.namespace == "osk" then
+      see_through:set_enabled(false)
+    end
+  end)
 
   -- The on-screen keyboard (squeekboard, namespace "osk") is shown above the lock
   -- screen and takes touches there (2), so the password can be typed. The rule

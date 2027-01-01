@@ -102,12 +102,14 @@ They are not part of the pad. The firmware sends them as keys on the AT keyboard
 | Button | Key from the firmware | InputPlumber's own map | On Omarchy-SuiPlay |
 | --- | --- | --- | --- |
 | LC | F21 | Extra pad button | The same. Omarchy does nothing with it |
-| RC | F22 | Extra pad button | F22, which shows or hides the on-screen keyboard, also on the lock screen. Tried with simulated presses on the desktop only |
+| RC | F22 | Extra pad button | F22, which shows or hides the on-screen keyboard, also on the lock screen and over a full screen app. Tried with simulated presses on the desktop only |
 | Sui button | F23 | Guide | The same. InputPlumber calls it Aya Space |
 | Quick Access | F24 | Guide and A together | F24, which opens and closes the Omarchy menu. Over a full screen app, which hides the top bar, it offers **Close this app** first. The menu also has **Close window**, second on its first page. The package adds both with a patch to Omarchy's menu file |
 | D-pad | Controller hat | D-pad | D-pad, and also the arrow keys, except over a full screen app (`omarchy-suiplay-dpad`) |
 
 - Guide and A together also pressed A in whatever was open. `omarchy-suiplay-buttons.yaml` corrects that, and `hypr.lua` binds the key (`code:202`, which is 194 plus 8).
+- **A full screen app hides the keyboard two ways, and the package works around both.** Hyprland 0.57.2 keeps a keyboard that was already up behind an app that goes full screen, and draws a full screen app alone, without the keyboard's layer. RC shows such a keyboard anew, and while the keyboard is up the app is 99.9% opaque. Reproduced and fixed in a headless Hyprland with squeekboard 1.43.1.
+- **Opening the menu does not bring up the keyboard.** A tap on a key would close the menu (Omarchy issue 9029). A keyboard still types into it, and the D-pad still moves through it.
 - **The D-pad moves through the menu, but A does not choose yet.** The D-pad was tried with simulated presses on 1 January 2027. InputPlumber can switch the pad to arrows, Enter and Escape while the menu is open, but InputPlumber 0.85.0 does not let go of a held key when the profile changes (`schedule_clear_state` does nothing for its keyboard), so choosing with A could leave Enter pressed. Read in its code, not reproduced.
 - GameOS renames the four to F15 to F18 with a file of its own (`59-sui.hwdb`), which is why they look like F15 to F18 there.
 - **Do not copy GameOS's controller profile to Omarchy.** It expects the renamed buttons, so without GameOS's extra file all four would stop working. InputPlumber's own SuiPlay0X1 profile (checked in 0.85.0 and its main branch) expects F21 to F24, and is right.

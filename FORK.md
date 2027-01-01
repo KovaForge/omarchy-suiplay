@@ -22,6 +22,7 @@ A device gets Omarchy itself from Omarchy's own packages, so a change to `bin/`,
 | Controller profile | InputPlumber 0.85.0, `50-suiplay_0x1.yaml` (GPL-3.0) | Motion sensor name and mounting directions | InputPlumber has the correction |
 | Three small shell patches: lock screen, panels, notifications | This fork | Added when the package is installed, and only to the exact files of Omarchy 4.6.3 | Omarchy's shell works by touch, or Qt asks for the keyboard again after a wrong password |
 | Close entries in the menu, a patch to `omarchy-menu.jsonc` | This fork | The same way. `suiplay/fixtures/` has Omarchy 4.6.3's copy of the file for the test | Omarchy has a touch way to close a full screen app |
+| No on-screen keyboard from the menu, a patch to `Menu.qml` | This fork | The same way as the shell patches | Omarchy's menu can be typed in by touch |
 | Dim instead of panel off, a patch to `omarchy-brightness-display` | This fork | The same way. `suiplay/fixtures/` has Omarchy 4.6.3's copy of the command for the test | The cause of the stops after panel on is found and fixed |
 | Rule that shows the keyboard above the lock screen | Omamobile, `phone.lua` | Nothing | Omarchy has an on-screen keyboard |
 | Keyboard layout `us_wide.yaml` | squeekboard 1.43.1 (GPL-3.0) | A comma instead of the key that opens the keyboard settings | squeekboard can hide that key |
@@ -53,4 +54,4 @@ suiplay/install/test
 
 Conflicts should only appear in `README.md`, `AGENTS.md`, `actions.lock` and `test.yml`. After a merge, check whether anything in the table above can be dropped.
 
-A merge here does not change a SuiPlay. The device gets Omarchy from Omarchy's own packages, and only `omarchy-suiplay` from this fork. Before the device moves to a new Omarchy release, check that the five patches still fit it, because `omarchy-suiplay-shell` leaves out a patch for a file it does not know. Without the lock screen patch, one wrong password leaves no on-screen keyboard. Without the dim patch, locking switches the panel off again.
+A merge here does not change a SuiPlay. The device gets Omarchy from Omarchy's own packages, and only `omarchy-suiplay` from this fork. Before the device moves to a new Omarchy release, check that the six patches still fit it, because `omarchy-suiplay-shell` leaves out a patch for a file it does not know. Without the lock screen patch, one wrong password leaves no on-screen keyboard. Without the dim patch, locking switches the panel off again.

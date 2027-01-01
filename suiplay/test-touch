@@ -14,13 +14,13 @@ package="$ROOT/suiplay/packages/omarchy-suiplay"
 export OMARCHY_SUIPLAY_DEFAULTS="$tmp/shell/default" OMARCHY_DMI_PATH="$tmp/dmi" OMARCHY_SUIPLAY_SHELL="$tmp/shell" OMARCHY_SUIPLAY_BIN="$tmp/shell/bin" OMARCHY_SUIPLAY_PATCHES="$package" PATH="$package:$PATH"
 mkdir -p "$tmp"/{dmi,shell,stock}
 device() { printf 'Mysten Labs, Inc.\n' >"$tmp/dmi/sys_vendor"; printf '%s\n' "$1" >"$tmp/dmi/product_name"; }
-files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml bin/omarchy-brightness-display default/omarchy-menu.jsonc)
+files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml bin/omarchy-brightness-display default/omarchy-menu.jsonc plugins/menu/Menu.qml)
 
 # This branch can be ahead of the Omarchy release that the patches are for. Then
 # point SUIPLAY_STOCK_SHELL at that release's shell to test the patching too. The
 # disk image build always does it, on the release itself.
 stock=${SUIPLAY_STOCK_SHELL:-$ROOT/shell}
-for file in "${files[@]:0:3}"; do
+for file in "${files[@]:0:3}" "${files[5]}"; do
   install -Dm644 "$stock/$file" "$tmp/stock/$file"
 done
 # Omarchy 4.6.3's own copy: the one in this branch is already newer.
@@ -91,6 +91,26 @@ rows=$(node -e '
 [[ $rows == $'apps close-window\nfullscreen.close fullscreen.menu' ]] || fail "the menu has the close entries" "$rows"
 grep -q 'default/omarchy/omarchy-menu.jsonc ~/.config' "$package/hypr.lua" || fail "Quick Access looks for the short menu in Omarchy's file"
 pass "the menu has Close window near the top, and Close this app for a full screen app"
+
+# The menu's search line is read only on a SuiPlay, so the key handler types.
+# Run the branches the patch adds to it against stand-ins for a key press.
+typed=$(node -e '
+  const added = require("fs").readFileSync(process.argv[1], "utf8").split("\n")
+    .filter(line => /^\+(?!\+)/.test(line)).map(line => line.slice(1))
+    .filter(line => !/^\s*(\/\/|readOnly:)/.test(line))
+  const press = new Function("event", "root", "Quickshell", "Qt", "StandardKey", "if (false) {\n" + added.join("\n") + "\n}")
+  const Qt = { ControlModifier: 1, AltModifier: 2, MetaModifier: 4 }
+  const root = { filterText: "", setFilter(text) { this.filterText = text } }
+  const key = (text, modifiers = 0, paste = false) => press({ text, modifiers, matches: () => paste }, root, { clipboardText: "d\ne" }, Qt, {})
+  for (const text of ["a", "b", " ", "c"]) key(text)
+  for (const text of ["\r", "\t", ""]) key(text)
+  key("x", Qt.ControlModifier)
+  key("x", Qt.MetaModifier)
+  key("v", Qt.ControlModifier, true)
+  console.log(root.filterText)
+' "$package/menu-keyboard.patch")
+[[ $typed == "ab cd e" ]] || fail "the read-only search line of the menu still takes typing and pasting" "$typed"
+pass "the read-only search line of the menu still takes typing and pasting"
 
 # Locking calls "omarchy-brightness-display off", and waking or unlocking calls "on".
 # Run the patched command against stand-ins for the backlight and Hyprland.

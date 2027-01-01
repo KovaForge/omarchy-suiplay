@@ -1,6 +1,6 @@
 # OSPIP004: our patches
 
-Status: record, current on 1 January 2027 for `omarchy-suiplay` 0.1.0-10 on Omarchy 4.6.3.
+Status: record, current on 1 January 2027 for `omarchy-suiplay` 0.1.0-11 on Omarchy 4.6.3.
 
 Every change we make to software we did not write is listed here. Add, change or remove the entry in the same commit as the patch.
 
@@ -15,8 +15,9 @@ The files are in `suiplay/packages/omarchy-suiplay/`. `omarchy-suiplay-shell` ap
 | `notification-swipe.patch` | `shell/plugins/notifications/Toast.qml` | Closes a notification with a sideways swipe | A finger cannot hover or right-click | No easy way to close one by touch | Omarchy has a touch way to close it |
 | `dim-on-lock.patch` | `bin/omarchy-brightness-display` | `off` dims the backlight to 1% and keeps the panel powered, `on` restores it | The device stops when the panel is switched back on after a long time off ([progress](OSPIP001-progress.md)) | Locking switches the panel off | The cause is found and fixed |
 | `close-menu.patch` | `default/omarchy/omarchy-menu.jsonc` | Adds **Close window** to the menu, second on its first page, and the short menu with **Close this app** that Quick Access shows over a full screen app | A full screen app hides the top bar, and the SuiPlay has no keyboard to close it with | No menu entry closes an app | Omarchy has a touch way to close a full screen app |
+| `menu-keyboard.patch` | `shell/plugins/menu/Menu.qml` | Makes the search line read only, so the menu does not bring up the on-screen keyboard, and has the key handler type and paste into it. Compose and dead keys do not work there | The keyboard came up behind the menu, and a tap on one of its keys closes the menu (Omarchy issue 9029) | Opening the menu shows a keyboard that cannot type in it | Omarchy can be typed in by touch |
 
-Check on the device, also after every Omarchy update. All five must say `patched`:
+Check on the device, also after every Omarchy update. All six must say `patched`:
 
 ```bash
 omarchy-suiplay-shell status
@@ -28,7 +29,7 @@ These leave Omarchy's files as they are.
 
 | File | What it changes |
 | --- | --- |
-| `hypr.lua` | Screen and touch rotation, scale, the Quick Access and RC buttons, the keyboard above the lock screen |
+| `hypr.lua` | Screen and touch rotation, scale, the Quick Access and RC buttons, the keyboard above the lock screen and, while it is up, a full screen app 99.9% opaque, so that Hyprland draws the keyboard over it |
 | `omarchy-suiplay-fcitx5.conf` | fcitx5 does not start, because the on-screen keyboard is the one input method |
 | `omarchy-suiplay.gschema.override` | Switches the on-screen keyboard on |
 | `omarchy-suiplay-dpad` and its service | The D-pad types arrow keys, except over a full screen app |
