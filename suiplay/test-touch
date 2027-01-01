@@ -92,6 +92,26 @@ rows=$(node -e '
 grep -q 'default/omarchy/omarchy-menu.jsonc ~/.config' "$package/hypr.lua" || fail "Quick Access looks for the short menu in Omarchy's file"
 pass "the menu has Close window near the top, and Close this app for a full screen app"
 
+# The menu's search line is read only on a SuiPlay, so the key handler types.
+# Run the branches the patch adds to it against stand-ins for a key press.
+typed=$(node -e '
+  const added = require("fs").readFileSync(process.argv[1], "utf8").split("\n")
+    .filter(line => /^\+(?!\+)/.test(line)).map(line => line.slice(1))
+    .filter(line => !/^\s*(\/\/|readOnly:)/.test(line))
+  const press = new Function("event", "root", "Quickshell", "Qt", "StandardKey", "if (false) {\n" + added.join("\n") + "\n}")
+  const Qt = { ControlModifier: 1, AltModifier: 2, MetaModifier: 4 }
+  const root = { filterText: "", setFilter(text) { this.filterText = text } }
+  const key = (text, modifiers = 0, paste = false) => press({ text, modifiers, matches: () => paste }, root, { clipboardText: "d\ne" }, Qt, {})
+  for (const text of ["a", "b", " ", "c"]) key(text)
+  for (const text of ["\r", "\t", ""]) key(text)
+  key("x", Qt.ControlModifier)
+  key("x", Qt.MetaModifier)
+  key("v", Qt.ControlModifier, true)
+  console.log(root.filterText)
+' "$package/menu-keyboard.patch")
+[[ $typed == "ab cd e" ]] || fail "the read-only search line of the menu still takes typing and pasting" "$typed"
+pass "the read-only search line of the menu still takes typing and pasting"
+
 # Locking calls "omarchy-brightness-display off", and waking or unlocking calls "on".
 # Run the patched command against stand-ins for the backlight and Hyprland.
 reset

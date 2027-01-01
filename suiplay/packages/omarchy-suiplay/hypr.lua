@@ -57,7 +57,12 @@ if product == "SuiPlay0X1" then
   -- layer. An app that is not quite opaque turns this shortcut off, so while the
   -- keyboard is up a full screen app is 99.9% opaque, and otherwise untouched.
   local see_through = hl.window_rule({ match = { fullscreen = true }, opacity = "0.999 override 0.999 override 0.999 override" })
-  see_through:set_enabled(false)
+  -- A reload of these settings can happen while the keyboard is up.
+  local up = false
+  for _, layer in ipairs(hl.get_layers()) do
+    up = up or (layer.namespace == "osk" and layer.mapped)
+  end
+  see_through:set_enabled(up)
   hl.on("layer.opened", function(layer)
     if layer.namespace == "osk" then
       see_through:set_enabled(true)

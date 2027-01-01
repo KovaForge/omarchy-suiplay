@@ -1,6 +1,20 @@
 --- a/plugins/menu/Menu.qml
 +++ b/plugins/menu/Menu.qml
-@@ -1633,8 +1633,10 @@
+@@ -1574,6 +1574,13 @@
+             } else if (root.cursorActive) root.activateIndex(root.selectedIndex)
+             else root.settleCursor()
+             event.accepted = true
++          } else if (event.matches(StandardKey.Paste)) {
++            // The search line is read only, so what is typed or pasted goes in here.
++            root.setFilter(root.filterText + Quickshell.clipboardText.replace(/[\x00-\x1f\x7f]+/g, " "))
++            event.accepted = true
++          } else if (event.text && !(event.modifiers & (Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier)) && !/[\x00-\x1f\x7f]/.test(event.text)) {
++            root.setFilter(root.filterText + event.text)
++            event.accepted = true
+           }
+         }
+ 
+@@ -1633,8 +1640,10 @@
              anchors.right: parent.right
              anchors.verticalCenter: parent.verticalCenter
              keyHandler: keyCatcher
@@ -8,7 +22,7 @@
 -            readOnly: root.deleteConfirmOpen
 +            // Read only, so that opening the menu does not bring up the on-screen
 +            // keyboard: a tap on one of its keys would close the menu (Omarchy
-+            // issue 9029). Keys still filter, through the key handler.
++            // issue 9029). The key handler types instead.
 +            readOnly: true
              color: root.foreground
              font.family: root.fontFamily
