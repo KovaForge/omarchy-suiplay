@@ -1,0 +1,16 @@
+--- a/default/omarchy/omarchy-menu.jsonc
++++ b/default/omarchy/omarchy-menu.jsonc
+@@ -23,6 +23,13 @@
+ 
+   // Root Menu
+   "apps": {"icon":"󰀻","label":"Apps","aliases":["app","applications"],"provider":"apps","action":"omarchy-shell omarchy.dock apps"},
++  // SuiPlay: closes the window in front. Second, so that it is near the top
++  // and not where the cursor starts.
++  "close-window": {"icon":"󰅖","label":"Close window","aliases":["close"],"action":"hyprctl dispatch 'hl.dsp.window.close()'"},
++  // SuiPlay: what Quick Access shows over a full screen app.
++  "fullscreen": {"icon":"󰊓","label":"Full screen app","when":"false"},
++  "fullscreen.close": {"icon":"󰅖","label":"Close this app","action":"hyprctl dispatch 'hl.dsp.window.close()'"},
++  "fullscreen.menu": {"icon":"󰍜","label":"Omarchy menu","action":"sleep 0.3; omarchy-menu toggle root"},
+   "appearance": {"icon":"󰏘","label":"Appearance","aliases":["style"]},
+   "trigger": {"icon":"󱓞","label":"Trigger"},
+   "setup": {"icon":"","label":"Setup","aliases":["settings"]},

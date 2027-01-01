@@ -23,9 +23,9 @@ if product == "SuiPlay0X1" then
   end)
   -- The Quick Access button (F24), by key code: layouts name that key differently.
   -- Over a full screen app, which hides the top bar, it offers to close that app
-  -- first, if the owner's menu file has that short menu.
+  -- first, if the menu has that short menu: ours in Omarchy's file, or the owner's.
   -- On the lock screen it brings the on-screen keyboard back, should that be gone.
-  hl.bind("code:202", hl.dsp.exec_cmd("omarchy-suiplay-dim restore; if [ \"$(omarchy-shell lock isLocked)\" = true ]; then busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true; elif [ \"$(hyprctl activewindow -j | jq -r .fullscreen)\" = 2 ] && grep -qs '^ *\"fullscreen\"' ~/.config/omarchy/extensions/omarchy-menu.jsonc; then omarchy-menu toggle fullscreen; else omarchy-menu toggle root; fi"), { locked = true, description = "Omarchy menu" })
+  hl.bind("code:202", hl.dsp.exec_cmd("omarchy-suiplay-dim restore; if [ \"$(omarchy-shell lock isLocked)\" = true ]; then busctl --user call sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0 SetVisible b true; elif [ \"$(hyprctl activewindow -j | jq -r .fullscreen)\" = 2 ] && grep -qs '^ *\"fullscreen\"' /usr/share/omarchy/default/omarchy/omarchy-menu.jsonc ~/.config/omarchy/extensions/omarchy-menu.jsonc; then omarchy-menu toggle fullscreen; else omarchy-menu toggle root; fi"), { locked = true, description = "Omarchy menu" })
 
   -- RC (F22) shows or hides that keyboard, also on the lock screen.
   -- Omarchy reads the same key as "touchpad on", which this device does not have.
