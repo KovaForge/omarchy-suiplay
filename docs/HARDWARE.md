@@ -104,7 +104,7 @@ They are not part of the pad. The firmware sends them as keys on the AT keyboard
 | LC | F21 | Extra pad button | The same. Omarchy does nothing with it |
 | RC | F22 | Extra pad button | F22, which shows or hides the on-screen keyboard, also on the lock screen. Tried with simulated presses on the desktop only |
 | Sui button | F23 | Guide | The same. InputPlumber calls it Aya Space |
-| Quick Access | F24 | Guide and A together | F24, which opens and closes the Omarchy menu. Over a full screen app it offers to close that app first, if the owner's menu file has a `fullscreen` entry |
+| Quick Access | F24 | Guide and A together | F24, which opens and closes the Omarchy menu. Over a full screen app, which hides the top bar, it offers **Close this app** first. The menu also has **Close window**, second on its first page. The package adds both with a patch to Omarchy's menu file |
 | D-pad | Controller hat | D-pad | D-pad, and also the arrow keys, except over a full screen app (`omarchy-suiplay-dpad`) |
 
 - Guide and A together also pressed A in whatever was open. `omarchy-suiplay-buttons.yaml` corrects that, and `hypr.lua` binds the key (`code:202`, which is 194 plus 8).

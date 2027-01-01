@@ -11,10 +11,10 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 package="$ROOT/suiplay/packages/omarchy-suiplay"
-export OMARCHY_DMI_PATH="$tmp/dmi" OMARCHY_SUIPLAY_SHELL="$tmp/shell" OMARCHY_SUIPLAY_BIN="$tmp/shell/bin" OMARCHY_SUIPLAY_PATCHES="$package" PATH="$package:$PATH"
+export OMARCHY_SUIPLAY_DEFAULTS="$tmp/shell/default" OMARCHY_DMI_PATH="$tmp/dmi" OMARCHY_SUIPLAY_SHELL="$tmp/shell" OMARCHY_SUIPLAY_BIN="$tmp/shell/bin" OMARCHY_SUIPLAY_PATCHES="$package" PATH="$package:$PATH"
 mkdir -p "$tmp"/{dmi,shell,stock}
 device() { printf 'Mysten Labs, Inc.\n' >"$tmp/dmi/sys_vendor"; printf '%s\n' "$1" >"$tmp/dmi/product_name"; }
-files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml bin/omarchy-brightness-display)
+files=(Ui/KeyboardPanel.qml plugins/lock/LockView.qml plugins/notifications/Toast.qml bin/omarchy-brightness-display default/omarchy-menu.jsonc)
 
 # This branch can be ahead of the Omarchy release that the patches are for. Then
 # point SUIPLAY_STOCK_SHELL at that release's shell to test the patching too. The
@@ -25,6 +25,7 @@ for file in "${files[@]:0:3}"; do
 done
 # Omarchy 4.6.3's own copy: the one in this branch is already newer.
 install -Dm755 "$ROOT/suiplay/fixtures/omarchy-brightness-display" "$tmp/stock/${files[3]}"
+install -Dm644 "$ROOT/suiplay/fixtures/omarchy-menu.jsonc" "$tmp/stock/${files[4]}"
 reset() { rm -rf "$tmp/shell"; cp -r "$tmp/stock" "$tmp/shell"; }
 same() { diff -r "$tmp/stock" "$tmp/shell" >/dev/null; }
 sums() { omarchy-suiplay-shell status | grep -c ": $1" || true; }
@@ -75,6 +76,21 @@ done
 pass "the menu and keyboard buttons are sent and bound"
 ! grep -q 'show_prefs' "$package/us_wide.yaml" || fail "the keyboard has no key that opens a menu"
 pass "only the keyboard is above the lock screen, which only keeps its field on"
+
+# The patched menu must still be one the shell can read, with Close window near the top.
+reset
+device "SuiPlay0X1"
+omarchy-suiplay-shell apply >/dev/null 2>&1
+rows=$(node -e '
+  const menu = require(process.argv[1])
+  const items = menu.parseMenuJsonc(require("fs").readFileSync(process.argv[2], "utf8"))
+  const ids = items.map(item => item.id)
+  console.log(ids.filter(id => !id.includes(".")).slice(0, 2).join(" "))
+  console.log(ids.filter(id => id.startsWith("fullscreen.")).join(" "))
+' "$ROOT/shell/plugins/menu/MenuModel.js" "$tmp/shell/${files[4]}")
+[[ $rows == $'apps close-window\nfullscreen.close fullscreen.menu' ]] || fail "the menu has the close entries" "$rows"
+grep -q 'default/omarchy/omarchy-menu.jsonc ~/.config' "$package/hypr.lua" || fail "Quick Access looks for the short menu in Omarchy's file"
+pass "the menu has Close window near the top, and Close this app for a full screen app"
 
 # Locking calls "omarchy-brightness-display off", and waking or unlocking calls "on".
 # Run the patched command against stand-ins for the backlight and Hyprland.

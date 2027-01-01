@@ -1,6 +1,6 @@
 # OSPIP004: our patches
 
-Status: record, current on 1 January 2027 for `omarchy-suiplay` 0.1.0-8 on Omarchy 4.6.3.
+Status: record, current on 1 January 2027 for `omarchy-suiplay` 0.1.0-10 on Omarchy 4.6.3.
 
 Every change we make to software we did not write is listed here. Add, change or remove the entry in the same commit as the patch.
 
@@ -14,8 +14,9 @@ The files are in `suiplay/packages/omarchy-suiplay/`. `omarchy-suiplay-shell` ap
 | `panel-keyboard.patch` | `shell/Ui/KeyboardPanel.qml` | Keeps panels above the on-screen keyboard and scrolls to the field being typed in | A tap on a key landed on the panel and closed it | A Wi-Fi password cannot be typed by touch | Omarchy's panels make room for a keyboard |
 | `notification-swipe.patch` | `shell/plugins/notifications/Toast.qml` | Closes a notification with a sideways swipe | A finger cannot hover or right-click | No easy way to close one by touch | Omarchy has a touch way to close it |
 | `dim-on-lock.patch` | `bin/omarchy-brightness-display` | `off` dims the backlight to 1% and keeps the panel powered, `on` restores it | The device stops when the panel is switched back on after a long time off ([progress](OSPIP001-progress.md)) | Locking switches the panel off | The cause is found and fixed |
+| `close-menu.patch` | `default/omarchy/omarchy-menu.jsonc` | Adds **Close window** to the menu, second on its first page, and the short menu with **Close this app** that Quick Access shows over a full screen app | A full screen app hides the top bar, and the SuiPlay has no keyboard to close it with | No menu entry closes an app | Omarchy has a touch way to close a full screen app |
 
-Check on the device, also after every Omarchy update. All four must say `patched`:
+Check on the device, also after every Omarchy update. All five must say `patched`:
 
 ```bash
 omarchy-suiplay-shell status
@@ -45,7 +46,6 @@ A new install does not get these.
 | Change | Where | To do |
 | --- | --- | --- |
 | A close button in the top bar, as a bar widget `suiplay.close-window` | The owner's Omarchy plugins folder | Move into the package |
-| "Close this app" and "Close window" menu entries, which Quick Access uses over a full screen app | The owner's menu extension file | Move into the package |
 | `efi_pstore.pstore_disable=0`, so a crash can leave a record | `/boot/limine.conf`. `omarchy-boot-rebuild` drops it | Remove when the stops are explained |
 
 ## Not patched
