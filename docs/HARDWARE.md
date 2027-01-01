@@ -108,7 +108,7 @@ They are not part of the pad. The firmware sends them as keys on the AT keyboard
 | D-pad | Controller hat | D-pad | D-pad, and also the arrow keys, except over a full screen app (`omarchy-suiplay-dpad`) |
 
 - Guide and A together also pressed A in whatever was open. `omarchy-suiplay-buttons.yaml` corrects that, and `hypr.lua` binds the key (`code:202`, which is 194 plus 8).
-- **The D-pad and A do not work in the menu yet.** The menu knows arrows, Enter and Escape, and InputPlumber can switch the pad to those while the menu is open. But InputPlumber 0.85.0 does not let go of a held key when the profile changes (`schedule_clear_state` does nothing for its keyboard), so choosing with A could leave Enter pressed. Read in its code, not reproduced.
+- **The D-pad moves through the menu, but A does not choose yet.** The D-pad was tried with simulated presses on 1 January 2027. InputPlumber can switch the pad to arrows, Enter and Escape while the menu is open, but InputPlumber 0.85.0 does not let go of a held key when the profile changes (`schedule_clear_state` does nothing for its keyboard), so choosing with A could leave Enter pressed. Read in its code, not reproduced.
 - GameOS renames the four to F15 to F18 with a file of its own (`59-sui.hwdb`), which is why they look like F15 to F18 there.
 - **Do not copy GameOS's controller profile to Omarchy.** It expects the renamed buttons, so without GameOS's extra file all four would stop working. InputPlumber's own SuiPlay0X1 profile (checked in 0.85.0 and its main branch) expects F21 to F24, and is right.
 
