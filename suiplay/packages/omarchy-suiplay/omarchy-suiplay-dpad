@@ -19,6 +19,7 @@ PAD = "Microsoft X-Box One Elite 2 pad"  # InputPlumber's controller
 EVENT = "qqHHi"
 SIZE = struct.calcsize(EVENT)
 EV_ABS, HAT_X, HAT_Y = 3, 16, 17
+EV_SYN, SYN_DROPPED = 0, 3  # events were lost, maybe a release among them
 KEYS = {(HAT_X, -1): "Left", (HAT_X, 1): "Right", (HAT_Y, -1): "Up", (HAT_Y, 1): "Down"}
 DELAY, INTERVAL = 0.4, 0.05  # a held direction repeats, as a held key does
 
@@ -61,6 +62,10 @@ def main():
         while True:
             wait = None if due is None else max(0, due - time.monotonic())
             if not select.select([pad], [], [], wait)[0]:
+                if not wanted():  # a game can open while a direction is held
+                    held.clear()
+                    due = None
+                    continue
                 press(list(held.values())[-1])
                 due = time.monotonic() + INTERVAL
                 continue
@@ -68,6 +73,9 @@ def main():
             if len(data) < SIZE:
                 return
             _, _, kind, code, value = struct.unpack(EVENT, data)
+            if kind == EV_SYN and code == SYN_DROPPED:
+                held.clear()
+                due = None
             if kind != EV_ABS or code not in (HAT_X, HAT_Y):
                 continue
             held.pop(code, None)
