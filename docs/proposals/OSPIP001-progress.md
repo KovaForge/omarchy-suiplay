@@ -17,7 +17,7 @@ Newest entry first. Read this and [Working in waves](OSPIP001-omarchy-suiplay.md
 ## 1 January 2027, 08:15: the older display firmware did not prevent the stop
 
 - **Result:** with GameOS's display firmware `0x08006100` confirmed loaded (the file unpacked, uncompressed, in `/usr/lib/firmware/updates/amdgpu/`), the panel was off from 06:50:08 to 08:05:08. Switching it on answered `ok` and the device stopped right after. The owner was nearby and it was started again at 08:10.
-- **Records:** nothing in `pstore`, and the next start logged no reset reason, as after the 00:45 stop. The last kernel line that reached the other computer are touchscreen bus errors (`Goodix-TS`, a read and then a write, error -121). The read errors show at other panel power-ups that survived, so they are a lead and not a proven cause.
+- **Records:** nothing in `pstore`, and the next start logged no reset reason, as after the 00:45 stop. The last kernel lines that reached the other computer are touchscreen bus errors (`Goodix-TS`, a read and then a write, error -121). The read errors show at other panel power-ups that survived, so they are a lead and not a proven cause.
 - **So:** the firmware version alone does not explain the stops. Display Core stayed at 3.2.392 in this test, so the kernel side is not ruled out.
 - **State of the device:** test firmware removed, stock `0x08006500` loaded, `omarchy-suiplay` 0.1.0-7, lock dims and unlocks. The dimmed lock stays as the workaround.
 - **Why the first try did not load:** not confirmed. Likely because the file was packed with zstd from a pipe, which leaves out the unpacked size that the kernel asks for.
