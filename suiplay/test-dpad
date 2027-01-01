@@ -43,6 +43,14 @@ count=$(wc -l <"$tmp/typed")
 ((count >= 4 && count <= 12)) || fail "a held direction repeats, and stops on release" "typed $count times"
 pass "a held direction repeats, and stops on release"
 
+lost() { event 3 17 1; event 0 3 0; sleep 0.8; }
+[[ $(typed lost) == "Down" ]] || fail "lost controller events stop the repeat" "$(typed lost)"
+pass "lost controller events stop the repeat"
+
+opens() { event 3 17 1; sleep 0.2; window 2; sleep 0.8; }
+[[ $(typed opens) == "Down" ]] || fail "a full screen app that opens stops the repeat" "$(typed opens)"
+pass "a full screen app that opens stops the repeat"
+
 window 2
 one() { tap 17 1; }
 [[ -z $(typed one) ]] || fail "a full screen app gets no arrows"
