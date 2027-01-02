@@ -99,8 +99,11 @@ phone.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
 phone.sendall(f"POST /{token} HTTP/1.1\r\nContent-Length: 9\r\n\r\ngo=github".encode())
 time.sleep(0.01)
 phone.close()
-while os.path.exists(f"/proc/{server}") and open(f"/proc/{server}/stat").read().split()[2] != "Z":
-    time.sleep(0.1)
+try:
+    while open(f"/proc/{server}/stat").read().split()[2] != "Z":
+        time.sleep(0.1)
+except (FileNotFoundError, ProcessLookupError):
+    pass  # it ended, and may do so between the open and the read
 PY
 wait "$server"
 [[ $(tr '\0' '|' <"$tmp/answers") == "github=yes|" ]] || fail "the answers of a lost connection" "$(tr '\0' '|' <"$tmp/answers")"
