@@ -26,7 +26,7 @@ Check on the device, also after every Omarchy update. All nine must say `patched
 omarchy-suiplay-shell status
 ```
 
-`/etc/pam.d/omarchy-login` is a configuration file of `omarchy-settings`: pacman keeps our changed copy when a new version arrives and leaves theirs as `omarchy-login.pacnew`. Compare the two after such an update. `omarchy-apply-lock` writes `omarchy-lock-password` anew, which takes the PIN off the lock screen until the next update adds it again.
+`/etc/pam.d/omarchy-login` is a configuration file of `omarchy-settings`: pacman would keep our changed copy over a new one and leave theirs as `omarchy-login.pacnew`. So `omarchy-suiplay-login-pam.hook` puts the stock file back before `omarchy-settings` is upgraded, and the patch goes into the new one afterwards, if it is still the file it was made for. `omarchy-apply-lock` writes `omarchy-lock-password` anew, which takes the PIN off the lock screen until the next update adds it again.
 
 ## Settings the package changes
 

@@ -1,0 +1,12 @@
+# pacman keeps a configuration file that was changed, and puts the new one beside
+# it as .pacnew. The login screen's PAM file is one: it goes back to stock before
+# omarchy-settings is upgraded, and omarchy-suiplay-shell.hook patches the new one.
+[Trigger]
+Operation = Upgrade
+Type = Package
+Target = omarchy-settings
+
+[Action]
+Description = Taking the PIN out of the login screen's PAM file for the upgrade...
+When = PreTransaction
+Exec = /usr/bin/omarchy-suiplay-shell remove pin-login-pam

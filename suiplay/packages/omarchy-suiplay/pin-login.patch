@@ -40,7 +40,7 @@
      y: field.y + (field.height - height) / 2
      color: Qt.tint(window.colors.background, Qt.alpha(window.colors.foreground, 0.1))
  
-@@ -238,6 +241,36 @@
+@@ -238,6 +241,39 @@
      }
    }
  
@@ -54,6 +54,9 @@
 +    onLoaded: {
 +      item.user = window.shell.user
 +      item.busy = Qt.binding(() => !window.password.editable)
++      item.length = Qt.binding(() => window.password.text.length)
++      // This screen has no words of its own for a wrong try.
++      item.failed = Qt.binding(() => window.password.failed)
 +      item.foreground = Qt.binding(() => window.colors.foreground)
 +      item.background = Qt.binding(() => window.colors.background)
 +      item.accent = Qt.binding(() => window.colors.accent)

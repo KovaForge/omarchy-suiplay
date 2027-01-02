@@ -142,6 +142,18 @@ for file in "$tmp"/root/pam/*; do
     fail "a locked account is locked for the PIN too"
 done
 ! grep -rlE 'omarchy-suiplay-pin' "$package"/*.patch | grep -vE '/pin-(lock|login)(-pam)?\.patch$' || fail "no other file gets the PIN"
+# pacman keeps a changed configuration file over a new one, so before
+# omarchy-settings is upgraded only the login screen's PAM file goes back.
+hook="$package/omarchy-suiplay-login-pam.hook"
+grep -qx 'When = PreTransaction' "$hook" && grep -qx 'Target = omarchy-settings' "$hook" &&
+  grep -qx 'Exec = /usr/bin/omarchy-suiplay-shell remove pin-login-pam' "$hook" || fail "the hook before an upgrade"
+"$package/omarchy-suiplay-shell" remove pin-login-pam >/dev/null
+cmp -s "$tmp/stock/pam/omarchy-login" "$tmp/root/pam/omarchy-login" || fail "the login screen's PAM file is stock again"
+[[ $("$package/omarchy-suiplay-shell" status | grep -c '^pin.*: patched') == 3 ]] || fail "the other three patches stay"
+"$package/omarchy-suiplay-shell" apply >/dev/null 2>&1
+[[ $("$package/omarchy-suiplay-shell" status | grep -c '^pin.*: patched') == 4 ]] || fail "and it is patched again after"
+pass "before an omarchy-settings upgrade the login screen's PAM file goes back to stock"
+
 "$package/omarchy-suiplay-shell" remove >/dev/null
 for file in "${files[@]}"; do cmp -s "$tmp/stock/$file" "$tmp/root/$file" || fail "remove brings back $file"; done
 pass "the patches add the PIN to the login and lock screen only, and come out clean"

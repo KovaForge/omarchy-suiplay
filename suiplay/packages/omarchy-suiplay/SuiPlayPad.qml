@@ -18,6 +18,10 @@ Item {
   property bool busy: false
   // Wrong tries so far, to ask again whether the PIN is still on.
   property int tries: 0
+  // How much is typed.
+  property int length: 0
+  // The last try was wrong, and the screen does not say so itself.
+  property bool failed: false
   property color foreground: "white"
   property color background: "black"
   property color accent: "green"
@@ -34,6 +38,12 @@ Item {
   property int row: 0
   property int column: 0
   property string pinState: "none"
+  // A PIN is off: only the password opens now, so its keys come up.
+  onPinStateChanged: if (pinState === "off") full = true
+  // The number pad asks for the PIN, and a PIN is never shorter than six digits.
+  // A shorter password of digits goes in with the keys behind ABC.
+  readonly property bool pinMode: pinState === "set" && !full
+  readonly property bool short: pinMode && length < 6
 
   readonly property bool landscape: width > height
   // Where the logo and the password field go, as offsets from the middle, and
@@ -80,7 +90,7 @@ Item {
     else if (key === "shift") shift = !shift
     else if (key === "symbols") symbols = !symbols
     else if (key === "erase") erase()
-    else if (key === "enter") submit()
+    else if (key === "enter") { if (!short) submit() }
     else {
       typed(key === "space" ? " " : key)
       shift = false
@@ -115,9 +125,21 @@ Item {
   // The desktop's keyboard, should it be up, would lie over these keys.
   Component.onCompleted: Quickshell.execDetached(["busctl", "--user", "call", "sm.puri.OSK0", "/sm/puri/OSK0", "sm.puri.OSK0", "SetVisible", "b", "false"])
 
-  // Every screen has a pad, and one of them listens to the controller.
+  // Every screen has a pad, and one of them listens to the controller. Omarchy's
+  // lock preview holds one too, hidden for the whole session: that one does not.
+  readonly property bool listens: Window.visibility !== Window.Hidden && Quickshell.screens.length > 0 && Screen.name === Quickshell.screens[0].name
+  onListensChanged: listener.running = listens
+
+  // The controller goes away while InputPlumber restarts: keep trying.
+  Timer {
+    interval: 2000
+    repeat: true
+    running: pad.listens && !listener.running
+    onTriggered: listener.running = true
+  }
+
   Process {
-    running: Quickshell.screens.length > 0 && pad.Screen.name === Quickshell.screens[0].name
+    id: listener
     command: ["/usr/bin/omarchy-suiplay-dpad", "--pad"]
     stdout: SplitParser {
       onRead: data => pad.controller(data.trim())
@@ -141,20 +163,6 @@ Item {
     width: pad.landscape && !pad.full ? pad.width / 2 : pad.width
     height: pad.height - y
 
-    Text {
-      id: note
-      visible: pad.pinState === "off"
-      width: parent.width - 32
-      x: 16
-      height: visible ? implicitHeight + 8 : 0
-      text: "The PIN is off after 5 wrong tries. Type your password with ABC."
-      textFormat: Text.PlainText
-      wrapMode: Text.WordWrap
-      horizontalAlignment: Text.AlignHCenter
-      color: pad.foreground
-      font.pixelSize: 15
-    }
-
     Column {
       id: keys
 
@@ -163,12 +171,29 @@ Item {
       // Numbers keep a pad's shape on a wide screen.
       readonly property real span: pad.full ? parent.width - 12 : Math.min(parent.width - 48, 460)
       readonly property real unit: (span - (columns - 1) * gap) / columns
-      readonly property real tall: Math.min((parent.height - note.height - 24 - (pad.rows.length - 1) * gap) / pad.rows.length, pad.full ? 64 : 88)
+      readonly property real tall: Math.min((parent.height - note.height - 24 - pad.rows.length * gap) / pad.rows.length, pad.full ? 64 : 88)
 
       anchors.horizontalCenter: parent.horizontalCenter
       anchors.bottom: parent.bottom
       anchors.bottomMargin: 12
       spacing: gap
+
+      // Right over the keys, wherever those are.
+      Text {
+        id: note
+        width: keys.span
+        anchors.horizontalCenter: parent.horizontalCenter
+        // Its room stays when it is empty, so the keys do not move.
+        height: Math.max(28, implicitHeight + 8)
+        text: pad.pinState === "off" ? "The PIN is off after 5 wrong tries. Type your password."
+          : pad.failed ? (pad.pinState === "set" ? "Wrong PIN or password. Try again." : "Wrong password. Try again.")
+          : pad.pinMode ? "Enter PIN, at least 6 digits" : ""
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        horizontalAlignment: Text.AlignHCenter
+        color: pad.failed && pad.pinState !== "off" ? "#ffb4c0" : pad.foreground
+        font.pixelSize: 17
+      }
 
       Repeater {
         model: pad.rows
@@ -196,7 +221,7 @@ Item {
               color: Qt.alpha(Qt.tint(pad.background, Qt.alpha(modelData === "enter" ? pad.accent : pad.foreground, touch.pressed ? 0.45 : modelData === "enter" ? 0.35 : 0.12)), 0.9)
               border.width: framed ? 3 : 0
               border.color: pad.accent
-              opacity: pad.busy ? 0.4 : modelData === "shift" && pad.shift ? 0.7 : 1
+              opacity: pad.busy || modelData === "enter" && pad.short ? 0.4 : modelData === "shift" && pad.shift ? 0.7 : 1
 
               Text {
                 anchors.centerIn: parent

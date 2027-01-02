@@ -60,10 +60,10 @@ Both screens show a large number pad, worked by touch or with the D-pad and butt
 
 Set or change the PIN with the **PIN** app in the launcher, or `omarchy suiplay pin`. It asks for your password first.
 
-- A PIN has 6 to 12 digits. Runs such as 123456 and one digit repeated are refused.
+- A PIN has 6 to 12 digits. Runs such as 123456 and one digit repeated are refused. While a PIN is set, Enter on the number pad waits for six digits; a shorter password of digits goes in with the keys behind **ABC**.
 - It opens the login screen and the lock screen only. sudo, polkit and SSH take the password.
 - Only a salted scrypt hash is stored, readable by root only.
-- Five wrong PINs in a row turn it off until the password has been typed once. Omarchy's lockout of ten wrong tries counts as well.
+- Five wrong PINs in a row turn it off until the password has been typed once, and the full keyboard comes up by itself. Omarchy's lockout of ten wrong tries counts as well.
 - A PIN cannot open a saved-password keyring (`login.keyring`). After a PIN sign-in, the first app that needs it asks for the password.
 - A PIN is no protection against someone who takes the drive out: it is not encrypted.
 

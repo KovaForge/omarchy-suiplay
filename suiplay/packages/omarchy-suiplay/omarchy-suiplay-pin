@@ -66,6 +66,12 @@ def save(user, record):
         file.flush()
         os.fsync(file.fileno())
     os.replace(new, path_of(user))
+    # The folder too, or a power cut can bring the old count of tries back.
+    folder = os.open(STATE, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
 
 
 def locked():

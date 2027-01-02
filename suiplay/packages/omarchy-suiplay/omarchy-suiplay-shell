@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # omarchy:summary=Fit Omarchy's shell and screen blanking to the SuiPlay0X1, or undo it
-# omarchy:args=<apply|remove|status>
+# omarchy:args=<apply|remove|status> [patch]
 # omarchy:hidden=true
 
 # Small patches for Omarchy's own files, until Omarchy has its own fixes: two
@@ -57,13 +57,14 @@ replace() {
   mv -f "$2.suiplay-new" "$2"
 }
 
-action=${1:-}
-[[ $action == @(apply|remove|status) ]] || { echo "Usage: omarchy-suiplay-shell <apply|remove|status>" >&2; exit 2; }
+action=${1:-} only=${2:-}
+[[ $action == @(apply|remove|status) ]] || { echo "Usage: omarchy-suiplay-shell <apply|remove|status> [patch]" >&2; exit 2; }
 # The package may be installed on another computer: nothing is changed there.
 [[ $action != apply ]] || omarchy-hw-suiplay || exit 0
 
 for entry in "${known[@]}"; do
   read -r patch file sum <<<"$entry"
+  [[ -z $only || $patch == "$only" ]] || continue
   find_state "$patch" "$file" "$sum"
   case $action:$state in
   apply:stock)

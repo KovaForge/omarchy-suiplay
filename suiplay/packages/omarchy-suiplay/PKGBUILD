@@ -32,6 +32,7 @@ source=('omarchy-hw-suiplay'
         'omarchy-suiplay-setup'
         'omarchy-suiplay-shell'
         'omarchy-suiplay-shell.hook'
+        'omarchy-suiplay-login-pam.hook'
         'omarchy-suiplay.gschema.override'
         'close-menu.patch'
         'dim-on-lock.patch'
@@ -47,7 +48,7 @@ source=('omarchy-hw-suiplay'
         '24-omarchy-suiplay.yaml'
         'omarchy-suiplay-buttons.yaml'
         'LICENSE')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
   install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-config omarchy-suiplay-setup omarchy-suiplay-default omarchy-suiplay-dim omarchy-suiplay-dpad omarchy-suiplay-shell omarchy-suiplay-first-run omarchy-suiplay-page omarchy-suiplay-pin
@@ -67,7 +68,7 @@ package() {
   ln -s ../omarchy-suiplay-settings.service -t "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
   install -Dm644 omarchy-suiplay-fcitx5.conf "$pkgdir/usr/lib/systemd/user/omarchy-fcitx5.service.d/omarchy-suiplay.conf"
   install -Dm644 omarchy-suiplay.gschema.override "$pkgdir/usr/share/glib-2.0/schemas/90_omarchy-suiplay.gschema.override"
-  install -Dm644 omarchy-suiplay-shell.hook "$pkgdir/usr/share/libalpm/hooks/omarchy-suiplay-shell.hook"
+  install -Dm644 -t "$pkgdir/usr/share/libalpm/hooks" omarchy-suiplay-shell.hook omarchy-suiplay-login-pam.hook
   install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay" hypr.lua
   install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay/patches" close-menu.patch dim-on-lock.patch menu-keyboard.patch notification-swipe.patch panel-keyboard.patch pin-lock.patch pin-lock-pam.patch pin-login.patch pin-login-pam.patch
   install -Dm644 -t "$pkgdir/usr/share/omarchy-suiplay/keyboards" us_wide.yaml

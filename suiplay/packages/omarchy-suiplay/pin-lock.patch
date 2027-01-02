@@ -7,6 +7,15 @@
  import qs.Commons
  import qs.Commons as Commons
  import qs.Ui
+@@ -23,7 +24,7 @@
+   property bool syncingPasswordText: false
+   property bool viewReady: false
+ 
+-  readonly property string placeholderText: Commons.I18n.t("lock.enterPassword")
++  readonly property string placeholderText: suiplayPad.item?.pinMode ? "Enter PIN" : Commons.I18n.t("lock.enterPassword")
+   readonly property int fieldWidth: 381
+   readonly property int fieldHeight: 67
+   readonly property int outlineThickness: 3
 @@ -161,6 +162,8 @@
        width: root.fieldWidth
        height: root.fieldHeight
@@ -46,7 +55,16 @@
            }
          }
        }
-@@ -275,6 +290,29 @@
+@@ -244,7 +259,7 @@
+         anchors.fill: passwordInput
+         text: root.authenticatingPassword ? Commons.I18n.t("lock.checking") : (root.failureMessage.length > 0 ? root.failureMessage : root.placeholderText)
+         visible: passwordInput.text.length === 0
+-        color: root.authenticatingPassword ? Commons.Color.lock.text : (root.failureMessage.length > 0 ? Commons.Color.lock.textError : Commons.Color.lock.placeholder)
++        color: root.authenticatingPassword ? Commons.Color.lock.text : (root.failureMessage.length > 0 ? Qt.lighter(Commons.Color.lock.textError, suiplayPad.item ? 1.4 : 1) : Commons.Color.lock.placeholder)
+         font.family: Style.font.family
+         font.pixelSize: root.fieldFontSize
+         font.italic: !root.authenticatingPassword && root.failureMessage.length > 0
+@@ -275,6 +290,30 @@
        }
      }
  
@@ -60,6 +78,7 @@
 +        item.user = Quickshell.env("USER") || Quickshell.env("LOGNAME") || ""
 +        item.busy = Qt.binding(() => root.authenticatingPassword || !root.inputEnabled)
 +        item.tries = Qt.binding(() => root.failedAttempts)
++        item.length = Qt.binding(() => root.passwordText.length)
 +        item.foreground = Qt.binding(() => Commons.Color.lock.text)
 +        item.background = Qt.binding(() => Commons.Color.background)
 +        item.accent = Qt.binding(() => Commons.Color.lock.borderActive)
