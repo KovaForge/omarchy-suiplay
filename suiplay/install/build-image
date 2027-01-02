@@ -6,7 +6,9 @@
 #   suiplay/install/build-image SETTINGS OUTPUT
 #
 # SETTINGS is a copy of settings.example, kept outside this repository. The
-# account and Wi-Fi passwords are asked for when it does not hold them.
+# Wi-Fi password is asked for when it does not hold one. The image has no
+# account: the device asks for one on a phone at its first start (OSPIP003).
+# With FIRST_RUN=no the account is made here, and its password asked for.
 # OUTPUT is a folder outside this repository. It gets:
 #
 #   system.tar.zst    the root system, for the @, @home and @log subvolumes
@@ -96,6 +98,26 @@ install_packages() {
   pacman --config /tmp/pacman.conf --root /target --noconfirm -U /home/builder/*.pkg.tar.*
 }
 
+# What Omarchy's installer does to leave the account to the first start. Both
+# checks are here because the first start has no keyboard: Omarchy's own form,
+# which the screens fall back to, could not be answered.
+arm_first_run() {
+  step "Leaving the account to the first start"
+  local owner_sha
+  owner_sha=$(sed -n 's/^OWNER_SHA=//p' /target/usr/bin/omarchy-suiplay-first-run)
+  [[ $(sha256sum </target/usr/bin/omarchy-provision-owner) == "$owner_sha  -" ]] ||
+    die "the first-run screens do not fit this Omarchy release. Update OWNER_SHA, or build with FIRST_RUN=no"
+  [[ -f /target/usr/lib/systemd/system/omarchy-provision-owner.service.d/omarchy-suiplay.conf && -x /target/usr/bin/dnsmasq ]] ||
+    die "the first-run screens are not complete in this image"
+
+  install -Dm644 /target/usr/share/omarchy/install/provisioning/omarchy-provision-owner.service \
+    /target/etc/systemd/system/omarchy-provision-owner.service
+  mkdir -p /target/etc/systemd/system/multi-user.target.wants
+  ln -sf ../omarchy-provision-owner.service /target/etc/systemd/system/multi-user.target.wants/
+  install -d -m 755 /target/var/lib/omarchy/provisioning
+  touch /target/var/lib/omarchy/provisioning/pending
+}
+
 set_up_system() {
   step "Setting up the system"
   # Marks this as an image for another machine. Omarchy then leaves its hardware
@@ -121,12 +143,18 @@ UUID=@ROOT_UUID@  /var/log  btrfs  noatime,compress=zstd:1,subvol=@log   0 0
 UUID=@EFI_UUID@   /boot     vfat   umask=0077                            0 0
 FSTAB
 
-  step "Creating the account"
-  # The same steps as omarchy-provision-owner.
-  in_target useradd -m -G wheel -s /bin/bash "$USER_NAME"
-  printf '%s:%s\n' "$USER_NAME" "$PASSWORD_HASH" root "$PASSWORD_HASH" | in_target chpasswd -e
-  echo "%wheel ALL=(ALL:ALL) ALL" >/target/etc/sudoers.d/00-omarchy-wheel
-  chmod 440 /target/etc/sudoers.d/00-omarchy-wheel
+  local account=(--install-user "$USER_NAME")
+  if [[ $FIRST_RUN == "yes" ]]; then
+    # Omarchy then records the groups, for the account made at the first start.
+    account=(--defer-provisioning)
+  else
+    step "Creating the account"
+    # The same steps as omarchy-provision-owner.
+    in_target useradd -m -G wheel -s /bin/bash "$USER_NAME"
+    printf '%s:%s\n' "$USER_NAME" "$PASSWORD_HASH" root "$PASSWORD_HASH" | in_target chpasswd -e
+    echo "%wheel ALL=(ALL:ALL) ALL" >/target/etc/sudoers.d/00-omarchy-wheel
+    chmod 440 /target/etc/sudoers.d/00-omarchy-wheel
+  fi
 
   step "Running Omarchy's own setup"
   # Before that setup turns the firewall on. After it, ufw would try to load the
@@ -135,22 +163,35 @@ FSTAB
   # Snapper cannot create its folder here, because the container is not btrfs.
   # Omarchy then only fills in the settings, and install makes the folder.
   install -Dm644 /target/usr/share/omarchy/default/snapper/root /target/etc/snapper/configs/root
-  in_target env OMARCHY_MIRROR=stable OMARCHY_LOG_TO_STDOUT=1 omarchy-apply-system --install-user "$USER_NAME" --first-install
-  as_user env OMARCHY_LOG_TO_STDOUT=1 omarchy-provision-user --force --first-install
-  # Omarchy signs in by itself because its disk password was the lock. Here it is
-  # the owner's choice, because the drive is not encrypted.
-  in_target omarchy-system-login "$USER_NAME" --autologin
+  in_target env OMARCHY_MIRROR=stable OMARCHY_LOG_TO_STDOUT=1 omarchy-apply-system "${account[@]}" --first-install
+  if [[ $FIRST_RUN == "no" ]]; then
+    as_user env OMARCHY_LOG_TO_STDOUT=1 omarchy-provision-user --force --first-install
+    # Omarchy signs in by itself because its disk password was the lock. Here it
+    # is the owner's choice, because the drive is not encrypted.
+    in_target omarchy-system-login "$USER_NAME" --autologin
+  fi
   in_target systemctl enable inputplumber.service
 
+  if [[ $FIRST_RUN == "yes" ]]; then
+    arm_first_run
+  fi
+
   step "SSH and Wi-Fi"
-  install -d -m 700 "/target/home/$USER_NAME/.ssh"
-  install -m 600 /settings/authorized_keys "/target/home/$USER_NAME/.ssh/authorized_keys"
-  in_target chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME/.ssh"
+  if [[ $FIRST_RUN == "yes" ]]; then
+    # Omarchy's setup gives the key to the account it makes.
+    install -m 600 /settings/authorized_keys /target/var/lib/omarchy/provisioning/authorized_keys
+  else
+    install -d -m 700 "/target/home/$USER_NAME/.ssh"
+    install -m 600 /settings/authorized_keys "/target/home/$USER_NAME/.ssh/authorized_keys"
+    in_target chown -R "$USER_NAME:$USER_NAME" "/home/$USER_NAME/.ssh"
+  fi
   printf '%s\n' "PasswordAuthentication no" "KbdInteractiveAuthentication no" "PermitRootLogin no" \
     >/target/etc/ssh/sshd_config.d/10-omarchy-suiplay.conf
   in_target ssh-keygen -A
   in_target systemctl enable sshd.service
 
+  # Without a network here, the first start asks for one.
+  [[ -n $WIFI_NAME ]] || return 0
   local connection=/target/etc/NetworkManager/system-connections/suiplay.nmconnection
   install -D -m 600 /dev/null "$connection"
   # NetworkManager's file format gives a backslash a meaning.
@@ -187,7 +228,13 @@ LIMINE
   printf '#!/bin/bash\nexec "$@"\n' >/target/tmp/suiplay/sudo
   printf '#!/bin/bash\n' >/target/tmp/suiplay/omarchy-boot-rebuild
   chmod 755 /target/tmp/suiplay/{sudo,omarchy-boot-rebuild}
-  as_user env PATH=/tmp/suiplay:/usr/share/omarchy/bin:/usr/bin OMARCHY_DMI_PATH=/tmp/suiplay \
+  # It refuses root. Without an account yet it runs as nobody, and what it puts
+  # in a home folder is thrown away: the first start does that part again.
+  local as=(as_user env)
+  if [[ $FIRST_RUN == "yes" ]]; then
+    as=(in_target setpriv --reuid=65534 --regid=65534 --clear-groups env HOME=/tmp/suiplay)
+  fi
+  "${as[@]}" PATH=/tmp/suiplay:/usr/share/omarchy/bin:/usr/bin OMARCHY_DMI_PATH=/tmp/suiplay \
     OMARCHY_BOOT_LIMINE_DROPINS=/tmp/suiplay/limine omarchy-suiplay-setup
   install -m 644 /target/tmp/suiplay/limine/suiplay.conf /target/etc/limine-entry-tool.d/suiplay.conf
   in_target env OMARCHY_DMI_PATH=/tmp/suiplay omarchy-suiplay-shell apply
@@ -245,7 +292,7 @@ built=$(date -u +%Y-%m-%dT%H:%MZ)
 omarchy=$(in_target pacman -Q omarchy | cut -d ' ' -f 2)
 kernel=$(in_target pacman -Q linux-omarchy | cut -d ' ' -f 2)
 packages=$(in_target pacman -Qq | wc -l)
-user=$USER_NAME
+account=${USER_NAME:-made at the first start}
 system_bytes=$(du -sxB1 /target | cut -f 1)
 efi_bytes=$(du -sB1 /out/efi | cut -f 1)
 INFO
@@ -273,11 +320,21 @@ for path in "$settings" "$output"; do
 done
 [[ ! -e $output || -z $(ls -A "$output") ]] || die "$output is not empty"
 
-HOST_NAME="" USER_NAME="" TIME_ZONE="" SSH_KEYS="" WIFI_NAME="" WIFI_PASSWORD=""
+FIRST_RUN=yes HOST_NAME="" USER_NAME="" TIME_ZONE="" SSH_KEYS="" WIFI_NAME="" WIFI_PASSWORD=""
 source "$settings"
 [[ $HOST_NAME =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ ]] || die "HOST_NAME may only have small letters, digits and dashes"
-[[ $USER_NAME =~ ^[a-z_][a-z0-9_-]*$ && $USER_NAME != "root" ]] || die "USER_NAME may only have small letters, digits, dashes and underscores"
-[[ -n $TIME_ZONE && -n $WIFI_NAME ]] || die "TIME_ZONE and WIFI_NAME are needed"
+case $FIRST_RUN in
+yes)
+  # An older settings file names an account. Say so, rather than drop it quietly.
+  [[ -z $USER_NAME ]] || die "USER_NAME is set, but the account is now made at the first start. Empty it, or add FIRST_RUN=no"
+  ;;
+no)
+  [[ $USER_NAME =~ ^[a-z_][a-z0-9_-]*$ && $USER_NAME != "root" ]] || die "USER_NAME may only have small letters, digits, dashes and underscores"
+  [[ -n $WIFI_NAME ]] || die "WIFI_NAME is needed with FIRST_RUN=no"
+  ;;
+*) die "FIRST_RUN is yes or no" ;;
+esac
+[[ -n $TIME_ZONE ]] || die "TIME_ZONE is needed"
 ssh-keygen -lf "$SSH_KEYS" >/dev/null || die "SSH_KEYS must name a public key file"
 ! grep -q "PRIVATE KEY" "$SSH_KEYS" || die "SSH_KEYS names a private key. Use the .pub file"
 
@@ -287,17 +344,23 @@ ask() {
   read -rsp "The same again: " again && echo
   [[ ${!1} == "$again" ]] || die "those were not the same"
 }
-[[ -n $WIFI_PASSWORD ]] || ask WIFI_PASSWORD "Password of the Wi-Fi network $WIFI_NAME"
-((${#WIFI_PASSWORD} >= 8)) || die "a Wi-Fi password has at least 8 characters"
-ask password "New password for the account $USER_NAME on the device"
-[[ -n $password ]] || die "the account needs a password"
+if [[ -n $WIFI_NAME ]]; then
+  [[ -n $WIFI_PASSWORD ]] || ask WIFI_PASSWORD "Password of the Wi-Fi network $WIFI_NAME"
+  ((${#WIFI_PASSWORD} >= 8)) || die "a Wi-Fi password has at least 8 characters"
+fi
+password=""
+if [[ $FIRST_RUN == "no" ]]; then
+  ask password "New password for the account $USER_NAME on the device"
+  [[ -n $password ]] || die "the account needs a password"
+fi
 
 # In memory, and gone when this ends.
 umask 077
 secrets=$(mktemp -d "${XDG_RUNTIME_DIR:?}/omarchy-suiplay.XXXXXX")
 trap 'rm -rf "$secrets"' EXIT
-PASSWORD_HASH=$(openssl passwd -6 -stdin <<<"$password")
-for name in HOST_NAME USER_NAME TIME_ZONE WIFI_NAME WIFI_PASSWORD PASSWORD_HASH; do
+PASSWORD_HASH=""
+[[ -z $password ]] || PASSWORD_HASH=$(openssl passwd -6 -stdin <<<"$password")
+for name in FIRST_RUN HOST_NAME USER_NAME TIME_ZONE WIFI_NAME WIFI_PASSWORD PASSWORD_HASH; do
   printf '%s=%q\n' "$name" "${!name}"
 done >"$secrets/settings"
 cp "$SSH_KEYS" "$secrets/authorized_keys"

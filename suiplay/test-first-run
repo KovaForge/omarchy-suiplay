@@ -110,6 +110,7 @@ stub() {
 }
 stub omarchy-hw-suiplay '[[ ! -e $T/other-machine ]]'
 stub dnsmasq ':'
+stub nm-online ':'
 stub clear ':'
 stub sleep ':'
 stub pkill 'echo "$*" >>"$T/pkill"'
@@ -178,7 +179,7 @@ OWNER
 chmod +x "$tmp/owner"
 sed -e "s|^OWNER=.*|OWNER=$tmp/owner|" -e "s|^OWNER_SHA=.*|OWNER_SHA=$(sha256sum <"$tmp/owner" | cut -d ' ' -f 1)|" \
   -e "s|^HOTSPOT_FILE=.*|HOTSPOT_FILE=$tmp/nm/run.nmconnection|" -e "s|^WIFI_FILE=.*|WIFI_FILE=$tmp/nm/wifi.nmconnection|" \
-  -e "s|^WORK=.*|WORK=$tmp/run/work|" "$package/omarchy-suiplay-first-run" >"$tmp/bin/first-run"
+  -e "s|^WORK=.*|WORK=$tmp/run/work|" -e "s|^HOSTNAME_FILE=.*|HOSTNAME_FILE=$tmp/hostname|" "$package/omarchy-suiplay-first-run" >"$tmp/bin/first-run"
 chmod +x "$tmp/bin/first-run"
 export PATH="$tmp/bin:$PATH"
 
@@ -232,6 +233,13 @@ rm -f "$tmp/online"
 start $'github=no\nssid=Unseen\nwifi_password=rightpass\nhidden=yes' $'username=me\nfull_name=\npassword=1234\ntimezone=UTC'
 grep -qx 'hidden=true' "$tmp/nm/wifi.nmconnection" || fail "a typed name is saved as hidden"
 pass "only a network name typed by hand is saved as hidden"
+
+echo handheld >"$tmp/hostname"
+touch "$tmp/online" "$tmp/known-network"
+start $'github=no' "$owner_answers"
+account_is "octo-cat|12 34|Octo Cat|Europe/London|handheld" "the installer's name for the device"
+rm "$tmp/hostname" "$tmp/known-network"
+pass "the name the installer gave the device stays"
 
 touch "$tmp/online" "$tmp/known-network" "$tmp/github-fails"
 start $'github=yes' $'github=no' "$owner_answers"

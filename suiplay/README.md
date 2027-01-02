@@ -49,7 +49,7 @@ Signs in with a code on the phone and saves the settings to `<you>/omarchy-suipl
 
 ## First start on a device with no owner
 
-Where Omarchy would ask for the account on the screen (`/var/lib/omarchy/provisioning/pending`), the device shows a Wi-Fi code and an address for a phone instead: Wi-Fi, GitHub sign-in, then username and password or PIN. Omarchy's own script makes the account. Ctrl+C on a keyboard goes back to Omarchy's questions. **`install/install` still makes the account itself,** so a device installed with it never shows this. How it works: [OSPIP003](../docs/proposals/OSPIP003-github-first-run-and-settings.md#the-first-run-screens).
+Where Omarchy would ask for the account on the screen (`/var/lib/omarchy/provisioning/pending`), the device shows a Wi-Fi code and an address for a phone instead: Wi-Fi, GitHub sign-in, then username and password or PIN. Omarchy's own script makes the account. Ctrl+C on a keyboard goes back to Omarchy's questions. A device installed with `install/` starts this way, unless its settings say `FIRST_RUN=no`. How it works: [OSPIP003](../docs/proposals/OSPIP003-github-first-run-and-settings.md#the-first-run-screens).
 
 ## Undo
 
