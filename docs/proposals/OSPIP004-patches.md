@@ -49,6 +49,10 @@ A new install does not get these.
 | A close button in the top bar, as a bar widget `suiplay.close-window` | The owner's Omarchy plugins folder | Move into the package |
 | `efi_pstore.pstore_disable=0`, so a crash can leave a record | `/boot/limine.conf`. `omarchy-boot-rebuild` drops it | Remove when the stops are explained |
 
+## Loaded, not patched
+
+`omarchy-suiplay-first-run` changes no file of Omarchy. On a machine with no owner, a drop-in for `omarchy-provision-owner.service` runs it instead. It loads `/usr/bin/omarchy-provision-owner` without the two lines that start it, replaces the functions that ask questions, and adds to `finalize_user` ([OSPIP003](OSPIP003-github-first-run-and-settings.md#the-first-run-screens)). It does this only when the script's checksum is the one of Omarchy 4.6.3. Otherwise, and on any other machine, Omarchy's script runs as it is. Drop it when Omarchy's first start works without a keyboard.
+
 ## Not patched
 
 - The kernel and the display firmware are Omarchy's own. GameOS's older display firmware was tried once and removed: it did not prevent the stop.

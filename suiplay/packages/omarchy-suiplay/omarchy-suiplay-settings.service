@@ -1,0 +1,15 @@
+[Unit]
+Description=Offer the settings from GitHub at the first desktop
+# Written by omarchy-suiplay-first-run when the owner signed in with GitHub.
+ConditionPathExists=%h/.local/state/omarchy-suiplay/offer-settings
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=exec
+# Once. Afterwards it is the GitHub Settings icon.
+ExecStartPre=/usr/bin/rm %h/.local/state/omarchy-suiplay/offer-settings
+ExecStart=/usr/bin/xdg-terminal-exec omarchy-suiplay-config app
+
+[Install]
+WantedBy=graphical-session.target

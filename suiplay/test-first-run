@@ -1,0 +1,272 @@
+#!/bin/bash
+
+# Checks the first start: the page a phone sees, served on this machine, and
+# omarchy-suiplay-first-run against stand-ins for Omarchy's setup script,
+# NetworkManager and GitHub. Needs no device, no network and no root.
+
+set -euo pipefail
+
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../test/shell.d/base-test.sh"
+
+package="$ROOT/suiplay/packages/omarchy-suiplay"
+tmp=$(mktemp -d)
+trap 'kill "${server:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+export LC_ALL=C.UTF-8 T=$tmp
+
+# ---------------------------------------------------------------- the page
+
+token=0123456789abcdef
+port=$((20000 + RANDOM % 20000))
+url="http://127.0.0.1:$port/$token"
+
+serve() {
+  printf '%s' "$2" | python3 -I "$package/omarchy-suiplay-page" "$1" 127.0.0.1 "$port" >"$tmp/answers" 2>"$tmp/page.log" &
+  server=$!
+  local try
+  for ((try = 0; try < 50; try++)); do
+    curl -s -o /dev/null "http://127.0.0.1:$port/" && return
+    sleep 0.1
+  done
+  fail "the page did not start" "$(<"$tmp/page.log")"
+}
+# status URL FIELD...: posts the fields and prints the HTTP status.
+status() {
+  local target=$1 field
+  shift
+  local -a data=()
+  for field in "$@"; do data+=(--data-urlencode "$field"); done
+  curl -s -o "$tmp/body" -w '%{http_code}' "${data[@]}" "$target"
+}
+expect() { [[ $2 == "$3" ]] || fail "$1: got $2, wanted $3" "$(cat "$tmp/body" 2>/dev/null)"; }
+
+serve start '{"token":"'$token'","error":"","wifi":true,"networks":["Home","<script>x</script>\""]}'
+expect "no page without the secret part" "$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$port/")" 404
+expect "no answers without the secret part" "$(status "http://127.0.0.1:$port/nope" ssid=Home go=github)" 404
+curl -s "$url" >"$tmp/body"
+grep -q '&lt;script&gt;x&lt;/script&gt;&quot;' "$tmp/body" || fail "a network name is shown as text" "$(<"$tmp/body")"
+! grep -q '<script>x' "$tmp/body" || fail "a network name cannot add to the page"
+expect "a short Wi-Fi password" "$(status "$url" ssid=Home wifi_password=short go=github)" 422
+expect "a line break in a password" "$(status "$url" ssid=Home "wifi_password=password"$'\n'"[ipv4]" go=github)" 422
+expect "no network for GitHub" "$(status "$url" ssid= go=github)" 422
+expect "too much" "$(status "$url" "other=$(head -c 5000 /dev/zero | tr '\0' a)")" 400
+[[ ! -s "$tmp/answers" ]] || fail "refused answers are not passed on"
+expect "good answers" "$(status "$url" ssid=Home other= wifi_password='se cret=pass' go=github)" 200
+wait "$server"
+[[ $(tr '\0' '|' <"$tmp/answers") == "github=yes|ssid=Home|wifi_password=se cret=pass|" ]] ||
+  fail "the Wi-Fi answers" "$(tr '\0' '|' <"$tmp/answers")"
+[[ ! -s "$tmp/page.log" ]] || fail "the page logs nothing" "$(<"$tmp/page.log")"
+pass "the first page asks for Wi-Fi, and only with the secret address"
+
+serve start '{"token":"'$token'","error":"","wifi":true,"networks":[]}'
+expect "going on without GitHub or Wi-Fi" "$(status "$url" go=skip ssid=)" 200
+wait "$server"
+[[ $(tr '\0' '|' <"$tmp/answers") == "github=no|" ]] || fail "skipped" "$(tr '\0' '|' <"$tmp/answers")"
+pass "the device can be set up without GitHub or Wi-Fi"
+
+serve account '{"token":"'$token'","error":"","username":"owner","full_name":"A \"B\""}'
+curl -s "$url" >"$tmp/body"
+grep -q 'value="owner"' "$tmp/body" && grep -q 'value="A &quot;B&quot;"' "$tmp/body" || fail "GitHub's names are filled in"
+good=(username=owner full_name=Owner password=1234 again=1234 timezone=Europe/London)
+expect "a capital letter" "$(status "$url" "${good[@]/username=*/username=Owner}")" 422
+expect "a colon in the name" "$(status "$url" "${good[@]/full_name=*/full_name=a:b}")" 422
+expect "a second line in the password" "$(status "$url" "${good[@]/#password=*/password=1234$'\n'root:x}")" 422
+expect "passwords that differ" "$(status "$url" "${good[@]/again=*/again=4321}")" 422
+expect "a short PIN" "$(status "$url" username=owner password=123 again=123)" 422
+expect "a path as time zone" "$(status "$url" "${good[@]/timezone=*/timezone=..\/..\/etc\/passwd}")" 422
+expect "good answers" "$(status "$url" "${good[@]}")" 200
+wait "$server"
+[[ $(tr '\0' '|' <"$tmp/answers") == "username=owner|full_name=Owner|password=1234|timezone=Europe/London|" ]] ||
+  fail "the account answers" "$(tr '\0' '|' <"$tmp/answers")"
+pass "the account page checks the name, the password and the time zone"
+
+serve start '{"token":"'$token'","error":"","wifi":false,"networks":[]}'
+# One connection that says nothing, and one that is reset right after the form.
+timeout 10 python3 -I - "$port" "$token" "$server" <<'PY' || fail "a lost connection keeps the page from ending"
+import os, socket, struct, sys, time
+port, token, server = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+silent = socket.create_connection(("127.0.0.1", port))
+phone = socket.create_connection(("127.0.0.1", port))
+phone.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+phone.sendall(f"POST /{token} HTTP/1.1\r\nContent-Length: 9\r\n\r\ngo=github".encode())
+time.sleep(0.01)
+phone.close()
+while os.path.exists(f"/proc/{server}") and open(f"/proc/{server}/stat").read().split()[2] != "Z":
+    time.sleep(0.1)
+PY
+wait "$server"
+[[ $(tr '\0' '|' <"$tmp/answers") == "github=yes|" ]] || fail "the answers of a lost connection" "$(tr '\0' '|' <"$tmp/answers")"
+pass "the answers arrive when the phone's connection is lost"
+
+# ---------------------------------------------------------- the first start
+
+mkdir -p "$tmp"/{bin,home,nm,run,provisioning}
+stub() {
+  printf '#!/bin/bash\n%s\n' "$2" >"$tmp/bin/$1"
+  chmod +x "$tmp/bin/$1"
+}
+stub omarchy-hw-suiplay '[[ ! -e $T/other-machine ]]'
+stub dnsmasq ':'
+stub clear ':'
+stub sleep ':'
+stub pkill 'echo "$*" >>"$T/pkill"'
+stub qrencode 'cat >/dev/null; echo QR'
+stub ufw 'echo "$*" >>"$T/ufw"'
+stub nmcli 'echo "$*" >>"$T/nmcli"
+case "$*" in
+*"device status"*) printf "lo:loopback\nwlan0:wifi\n" ;;
+*"wifi list"*) printf "WPA2:Home\nWPA3:New\\\\:One\n:Open\n" ;;
+*"up suiplay-setup"*) cp "$T/nm/run.nmconnection" "$T/hotspot-seen"; rm -f "$T/online" ;;
+*"up suiplay-wifi"*) grep -q "psk=rightpass" "$T/nm/wifi.nmconnection" && touch "$T/online" ;;
+*"device connect"*) [[ -e $T/nm/wifi.nmconnection || -e $T/known-network ]] && touch "$T/online" ;;
+esac'
+stub curl 'case ${!#} in */zen) [[ -e $T/online ]] ;; */users/*) echo "{\"name\":\"Real: Name, Jr\"}" ;; esac'
+# The other account is this one here. Only the command after the options runs.
+stub setpriv 'while [[ $1 == --* ]]; do shift; done; exec "$@"'
+stub runuser 'shift 3; exec "$@"'
+stub usermod 'echo "$*" >>"$T/usermod"'
+stub getent 'echo "owner:x:1000:1000::$T/home:/bin/bash"'
+stub omarchy-suiplay-setup 'echo "$*" >>"$T/screen-setup"'
+# The sign-in gets a clean environment, so its stand-in has the path written in.
+stub omarchy-suiplay-config '[[ ! -e '"$tmp"'/github-fails ]] || exit 1
+mkdir -p "$HOME/.local/state/omarchy-suiplay"
+echo "{\"login\":\"Octo-Cat\",\"access\":\"token\"}" >"$HOME/.local/state/omarchy-suiplay/github.json"'
+# Answers what the next file in $T/phone says, and keeps what it was shown.
+stub omarchy-suiplay-page 'cat >>"$T/shown"; echo >>"$T/shown"
+n=$(($(cat "$T/asked" 2>/dev/null || echo 0) + 1)); echo "$n" >"$T/asked"
+[[ -f $T/phone/$n ]] || exit 1
+tr "\n" "\0" <"$T/phone/$n"'
+real_install=$(command -v install)
+stub install "args=(); while ((\$#)); do case \$1 in -o | -g) shift 2 ;; *) args+=(\"\$1\"); shift ;; esac; done; exec $real_install \"\${args[@]}\""
+
+# The shape of omarchy-provision-owner: what the first-run command replaces and
+# what it leaves alone.
+cat >"$tmp/owner" <<'OWNER'
+#!/bin/bash
+set -euo pipefail
+PROVISIONING_DIR=$T/provisioning
+OMARCHY_USERNAME_PATTERN='^[a-z_][a-z0-9_-]*[$]?$'
+OMARCHY_RESERVED_USERNAMES='^(root|greeter)$'
+omarchy_username_taken() { [[ $1 == "taken" ]]; }
+omarchy_generate_hostname() { hostname=suiplay; }
+greeter_screen() { echo STOCK-greeter; }
+language_form() { echo STOCK-language; }
+keyboard_form() { echo STOCK-keyboard; }
+user_form() { echo STOCK-account; username=typed password=typed; }
+confirm_form() { echo STOCK-confirm; }
+finalize_user() { echo finalized >>"$T/finalized"; }
+install_autologin_once_cleanup() { echo STOCK-login-screen; }
+run_setup() {
+  language_form
+  keyboard_form
+  user_form
+  confirm_form
+  install_autologin_once_cleanup
+  printf '%s\n' "$username" "$password" "${full_name:-}" "${timezone:-}" "${hostname:-}" >"$T/account"
+  finalize_user
+}
+if [[ ${1:-} == "--attempt" ]]; then
+  run_setup
+  exit 0
+fi
+main() { greeter_screen; "$0" --attempt; }
+main
+OWNER
+chmod +x "$tmp/owner"
+sed -e "s|^OWNER=.*|OWNER=$tmp/owner|" -e "s|^OWNER_SHA=.*|OWNER_SHA=$(sha256sum <"$tmp/owner" | cut -d ' ' -f 1)|" \
+  -e "s|^HOTSPOT_FILE=.*|HOTSPOT_FILE=$tmp/nm/run.nmconnection|" -e "s|^WIFI_FILE=.*|WIFI_FILE=$tmp/nm/wifi.nmconnection|" \
+  -e "s|^WORK=.*|WORK=$tmp/run/work|" "$package/omarchy-suiplay-first-run" >"$tmp/bin/first-run"
+chmod +x "$tmp/bin/first-run"
+export PATH="$tmp/bin:$PATH"
+
+# start ANSWERS...: one argument for each time the phone is asked.
+start() {
+  local n=0 answers
+  rm -rf "$tmp"/{phone,asked,shown,account,nmcli,ufw,usermod,screen-setup,finalized,hotspot-seen} "$tmp"/{home,nm,run}
+  mkdir "$tmp"/{home,nm,run}
+  mkdir -p "$tmp/phone"
+  for answers in "$@"; do printf '%s\n' "$answers" >"$tmp/phone/$((++n))"; done
+  "$tmp/bin/first-run" >"$tmp/out" 2>&1 || fail "the first start failed" "$(<"$tmp/out")"
+}
+account_is() {
+  [[ $(paste -sd '|' "$tmp/account") == "$1" ]] || fail "$2" "$(<"$tmp/account")"$'\n'"$(<"$tmp/out")"
+}
+owner_answers=$'username=octo-cat\nfull_name=Octo Cat\npassword=12 34\ntimezone=Europe/London'
+
+rm -f "$tmp/online"
+start $'github=yes\nssid=Home\nwifi_password=wrongpass' $'github=yes\nssid=New:One\nwifi_password=rightpass' "$owner_answers"
+account_is "octo-cat|12 34|Octo Cat|Europe/London|suiplay" "the account from the phone"
+! grep -q STOCK "$tmp/out" || fail "Omarchy's own questions were not asked" "$(<"$tmp/out")"
+grep -qF '"networks":["Home","New:One","Open"]' "$tmp/shown" || fail "the networks are listed" "$(<"$tmp/shown")"
+grep -q 'did not let the device in' "$tmp/shown" || fail "a wrong password is said on the phone"
+grep -qF '"username":"octo-cat","full_name":"Real Name Jr"' "$tmp/shown" || fail "GitHub's names are suggested" "$(<"$tmp/shown")"
+grep -qx 'ssid=78;101;119;58;79;110;101;' "$tmp/nm/wifi.nmconnection" || fail "the network name" "$(<"$tmp/nm/wifi.nmconnection")"
+grep -qx 'key-mgmt=sae' "$tmp/nm/wifi.nmconnection" || fail "a WPA3-only network"
+[[ $(stat -c %a "$tmp/nm/wifi.nmconnection") == 600 ]] || fail "the Wi-Fi password is private"
+grep -qx 'address1=10.42.0.1/24' "$tmp/hotspot-seen" && grep -qx 'proto=rsn' "$tmp/hotspot-seen" || fail "the hotspot" "$(<"$tmp/hotspot-seen")"
+[[ ! -e $tmp/nm/run.nmconnection ]] || fail "the hotspot is gone afterwards"
+# The last word on each of the two rules takes it out.
+grep -q '^allow' "$tmp/ufw" && [[ $(tail -n 2 "$tmp/ufw" | grep -c '^--force delete allow') == 2 ]] ||
+  fail "the firewall rules are taken out again" "$(<"$tmp/ufw")"
+grep -qx -- '-c Octo Cat octo-cat' "$tmp/usermod" || fail "the owner's name" "$(cat "$tmp/usermod")"
+grep -qx -- '--user' "$tmp/screen-setup" || fail "the screen rule for the new account"
+state="$tmp/home/.local/state/omarchy-suiplay"
+[[ $(stat -c %a "$state/github.json") == 600 && -e $state/offer-settings ]] || fail "the sign-in moves to the owner"
+[[ ! -e $tmp/run/work/github ]] || fail "no copy of the sign-in stays behind"
+grep -rqE '12 34|rightpass' "$tmp/run" "$tmp/out" && fail "a password was printed or left in a file"
+pass "Wi-Fi, GitHub and the account come from the phone, and the sign-in ends up with the owner"
+
+rm -f "$tmp/online"
+start $'github=no' $'username=taken\nfull_name=\npassword=1234\ntimezone=Nowhere/Here' $'username=me\nfull_name=\npassword=1234\ntimezone=Nowhere/Here'
+account_is "me|1234||UTC|suiplay" "an account without GitHub"
+grep -q 'used by the system' "$tmp/shown" || fail "a taken username is refused"
+[[ ! -e $state/github.json && ! -e $state/offer-settings ]] || fail "nothing from GitHub"
+pass "without GitHub or a network the account is still made"
+
+touch "$tmp/online" "$tmp/known-network" "$tmp/github-fails"
+start $'github=yes' $'github=no' "$owner_answers"
+grep -q 'sign-in did not finish' "$tmp/shown" || fail "a failed sign-in is said on the phone" "$(<"$tmp/shown")"
+account_is "octo-cat|12 34|Octo Cat|Europe/London|suiplay" "carried on without GitHub"
+rm -f "$tmp/github-fails" "$tmp/known-network"
+pass "a sign-in that does not finish can be skipped"
+
+start
+account_is "typed|typed|||" "Omarchy's questions when the page cannot be used"
+grep -q STOCK-account "$tmp/out" && grep -q STOCK-login-screen "$tmp/out" || fail "Omarchy's own setup, unchanged" "$(<"$tmp/out")"
+[[ ! -e $tmp/nm/run.nmconnection ]] || fail "the hotspot is gone"
+grep -q '61998' "$tmp/pkill" || fail "the page is stopped"
+rm "$tmp/nmcli"
+"$tmp/bin/first-run" >"$tmp/out" 2>&1 || fail "Omarchy's setup starts again" "$(<"$tmp/out")"
+grep -q STOCK-greeter "$tmp/out" && [[ ! -e $tmp/nmcli ]] || fail "it stays with the keyboard" "$(<"$tmp/out")"
+pass "when the phone cannot be used, Omarchy's own questions come"
+
+touch "$tmp/other-machine"
+start
+account_is "typed|typed|||" "another machine"
+grep -q STOCK-greeter "$tmp/out" || fail "Omarchy's setup as it is"
+[[ ! -e $tmp/nmcli ]] || fail "no hotspot on another machine"
+rm "$tmp/other-machine"
+pass "on another machine Omarchy's setup runs as it is"
+
+echo '# changed' >>"$tmp/owner"
+start
+grep -q STOCK-greeter "$tmp/out" && [[ ! -e $tmp/nmcli ]] || fail "an unknown Omarchy is left alone" "$(<"$tmp/out")"
+pass "with an Omarchy it does not know, its setup runs as it is"
+
+# ------------------------------------------- against the released Omarchy
+
+# Only where that release is installed, or named. The stand-in above has its
+# shape; this checks that the shape is still the real one.
+released=${SUIPLAY_PROVISION_OWNER:-/usr/bin/omarchy-provision-owner}
+wanted=$(sed -n 's/^OWNER_SHA=//p' "$package/omarchy-suiplay-first-run")
+if [[ -r $released && $(sha256sum <"$released") == "$wanted  -" ]]; then
+  loaded=$(sed -n 's/^source <(sed \(.*\) "$OWNER")$/\1/p' "$package/omarchy-suiplay-first-run")
+  eval "sed $loaded \"\$released\"" >"$tmp/loaded"
+  ! grep -qE '^main$|--attempt" \]\]; then$' "$tmp/loaded" || fail "the released script would start by itself"
+  for name in run_setup main greeter_screen language_form keyboard_form user_form confirm_form finalize_user \
+    install_autologin_once_cleanup; do
+    grep -q "^$name() {" "$tmp/loaded" || fail "the released script has no $name"
+  done
+  pass "the released omarchy-provision-owner has the places this replaces"
+else
+  echo "skipped: no released omarchy-provision-owner here (set SUIPLAY_PROVISION_OWNER)"
+fi

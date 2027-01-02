@@ -1,0 +1,337 @@
+#!/bin/bash
+
+# omarchy:summary=First start of a SuiPlay0X1: a phone supplies Wi-Fi, GitHub and the password
+# omarchy:requires-sudo=true
+# omarchy:hidden=true
+
+# Runs instead of omarchy-provision-owner, through a drop-in for its service, on
+# a machine that has no owner yet. The account is still made by Omarchy's own
+# script: this one loads it and answers its questions from a phone (OSPIP003).
+# On any other machine, or with a script it does not know, Omarchy's runs as it
+# is. Ctrl+C on a keyboard goes back to Omarchy's own questions.
+
+OWNER=/usr/bin/omarchy-provision-owner
+# omarchy-provision-owner of Omarchy 4.6.3, the only one this was checked against.
+OWNER_SHA=8bf5a29875d6dca5c824f4073978c90be52e3ca8c907b652c072ee8338b947c5
+
+if ! omarchy-hw-suiplay || [[ $(sha256sum <"$OWNER") != "$OWNER_SHA  -" ]]; then
+  exec "$OWNER" "$@"
+fi
+
+# All of Omarchy's script except the two places that start it. It also turns on
+# set -euo pipefail.
+# shellcheck disable=SC1090
+source <(sed -e '/^if \[\[ ${1:-} == "--attempt" \]\]; then$/,/^fi$/d' -e '/^main$/d' "$OWNER")
+
+# The hotspot exists only while the phone is needed. Its settings are in /run,
+# so a device that loses power keeps nothing of them.
+HOTSPOT_FILE=/run/NetworkManager/system-connections/suiplay-setup.nmconnection
+WIFI_FILE=/etc/NetworkManager/system-connections/suiplay-wifi.nmconnection
+ADDRESS=10.42.0.1
+PORT=8080
+# Accounts that do not exist, so that the page and the sign-in can read nothing
+# of each other or of anyone else.
+PAGE_ID=61998
+GITHUB_ID=61999
+# In memory: the sign-in until the account exists.
+WORK=/run/omarchy-suiplay-first-run
+# Omarchy's questions were chosen. Its setup starts again after a new keyboard
+# layout or a failure, and then must not go back to the phone.
+BY_KEYBOARD=$WORK.keyboard
+[[ ! -e $BY_KEYBOARD ]] || exec "$OWNER" "$@"
+
+wlan() { nmcli -t -f DEVICE,TYPE device status | awk -F: '$2 == "wifi" { print $1; exit }'; }
+online() { curl -fsS --proto =https --max-time 10 -o /dev/null https://api.github.com/zen 2>/dev/null; }
+random_hex() { od -An -tx1 -N "$1" /dev/urandom | tr -d ' \n'; }
+
+# NetworkManager's file format: a name as numbers cannot be read as anything
+# else, and in text a backslash and spaces at the ends have a meaning.
+ssid_bytes() { printf '%s' "$1" | od -An -v -tu1 | tr -s ' \n' ';' | sed 's/^;//'; }
+keyfile_value() {
+  local value=${1//\\/\\\\}
+  value=${value// /\\s}
+  printf '%s' "$value"
+}
+
+# firewall allow|delete IF: what the phone needs, on the hotspot only.
+firewall() {
+  local rule
+  local -a before=()
+  [[ $1 == "allow" ]] || before=(--force delete)
+  for rule in "proto udp from any port 68 to any port 67" "proto tcp from any to $ADDRESS port $PORT"; do
+    # shellcheck disable=SC2086 # the words of the rule
+    ufw "${before[@]}" allow in on "$2" $rule >/dev/null 2>&1 || true
+  done
+}
+
+hotspot_up() {
+  install -d -m 700 "${HOTSPOT_FILE%/*}" || return 1
+  (
+    umask 077
+    printf '%s\n' "[connection]" "id=suiplay-setup" "type=wifi" "interface-name=$WLAN" "autoconnect=false" "" \
+      "[wifi]" "mode=ap" "band=bg" "ssid=$(ssid_bytes "$HOTSPOT_NAME")" "" \
+      "[wifi-security]" "key-mgmt=wpa-psk" "proto=rsn" "pairwise=ccmp" "psk=$HOTSPOT_PASSWORD" "" \
+      "[ipv4]" "method=shared" "address1=$ADDRESS/24" "" "[ipv6]" "method=disabled" >"$HOTSPOT_FILE"
+  ) || return 1
+  firewall allow "$WLAN"
+  nmcli connection load "$HOTSPOT_FILE" >/dev/null && nmcli --wait 30 connection up suiplay-setup >/dev/null
+}
+
+hotspot_down() {
+  [[ -n ${WLAN:-} ]] || return 0
+  nmcli --wait 10 connection down suiplay-setup >/dev/null 2>&1 || true
+  rm -f "$HOTSPOT_FILE"
+  nmcli connection reload >/dev/null 2>&1 || true
+  firewall delete "$WLAN"
+}
+
+# Back to the network the device knows, if it knows one.
+wifi_again() {
+  local try
+  nmcli --wait 30 device connect "$WLAN" >/dev/null 2>&1 || return 1
+  for ((try = 0; try < 5; try++)); do
+    online && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# wifi_join SSID PASSWORD
+wifi_join() {
+  local -a security=()
+  if [[ -n $2 ]]; then
+    local key=wpa-psk
+    # A network with only the newer kind of password.
+    if [[ ${NETWORK_SECURITY[$1]:-} == "WPA3" ]]; then key=sae; fi
+    security=("[wifi-security]" "key-mgmt=$key" "psk=$(keyfile_value "$2")" "")
+  fi
+  install -m 600 /dev/null "$WIFI_FILE" || return 1
+  printf '%s\n' "[connection]" "id=suiplay-wifi" "type=wifi" "autoconnect=true" "" \
+    "[wifi]" "mode=infrastructure" "ssid=$(ssid_bytes "$1")" "hidden=true" "" "${security[@]}" \
+    "[ipv4]" "method=auto" "" "[ipv6]" "method=auto" >"$WIFI_FILE"
+  if nmcli connection load "$WIFI_FILE" >/dev/null && nmcli --wait 45 connection up suiplay-wifi >/dev/null 2>&1; then
+    return 0
+  fi
+  rm -f "$WIFI_FILE"
+  nmcli connection reload >/dev/null 2>&1 || true
+  return 1
+}
+
+declare -A NETWORK_SECURITY=()
+NETWORKS=()
+scan() {
+  local line name security
+  NETWORKS=() NETWORK_SECURITY=()
+  while IFS= read -r line; do
+    # The kind of password first, as it has no colon; then the name, escaped.
+    security=${line%%:*} name=${line#*:}
+    name=${name//\\:/:}
+    name=${name//\\\\/\\}
+    [[ -n $name && -z ${NETWORK_SECURITY[$name]+known} ]] || continue
+    NETWORKS+=("$name")
+    NETWORK_SECURITY[$name]=$security
+  done < <(nmcli -t -f SECURITY,SSID device wifi list ifname "$WLAN" --rescan yes 2>/dev/null)
+}
+
+# The text goes in over standard input, as it holds the hotspot password.
+qr() { printf '%s' "$1" | qrencode -t UTF8 -m 1; }
+
+# ask start|account CHOICES: shows how to reach the page, and puts the answers
+# in ANSWER.
+ask() {
+  local form=$1 choices=$2 pair
+  hotspot_up || return 1
+  clear
+  echo "  Use your phone."
+  echo
+  echo "  1. Join the Wi-Fi  $HOTSPOT_NAME   password  $HOTSPOT_PASSWORD"
+  echo "  2. Open  http://$ADDRESS:$PORT/$TOKEN"
+  echo
+  echo "  The left code joins the Wi-Fi, the right one opens the page."
+  paste -d ' ' <(qr "WIFI:T:WPA;S:$HOTSPOT_NAME;P:$HOTSPOT_PASSWORD;;") <(qr "http://$ADDRESS:$PORT/$TOKEN")
+  echo "  Only join from your own phone. Setup waits here."
+  ANSWER=()
+  # Through a pipe: the passwords are never in a file on the way.
+  while IFS= read -r -d '' pair; do
+    ANSWER[${pair%%=*}]=${pair#*=}
+  done < <(printf '%s' "$choices" | setpriv --reuid="$PAGE_ID" --regid="$PAGE_ID" --clear-groups --no-new-privs \
+    omarchy-suiplay-page "$form" "$ADDRESS" "$PORT")
+  if ! wait $!; then
+    hotspot_down
+    return 1
+  fi
+  # Time for the phone to get the page that says it was received.
+  sleep 2
+  hotspot_down
+}
+
+# Signs in without root: omarchy-suiplay-config refuses it, and what GitHub sends
+# is read by an account that owns nothing.
+sign_in_github() {
+  rm -rf "$WORK/github"
+  install -d -m 700 -o "$GITHUB_ID" -g "$GITHUB_ID" "$WORK/github" || return 1
+  setpriv --reuid="$GITHUB_ID" --regid="$GITHUB_ID" --clear-groups --no-new-privs \
+    env -i PATH="$PATH" HOME="$WORK/github" XDG_RUNTIME_DIR="$WORK/github" LANG=C.UTF-8 omarchy-suiplay-config sign-in
+}
+
+github_file() { printf '%s' "$WORK/github/.local/state/omarchy-suiplay/github.json"; }
+
+# Puts a username and a name to suggest in SUGGEST_USERNAME and SUGGEST_NAME.
+suggest() {
+  local login name
+  SUGGEST_USERNAME="" SUGGEST_NAME=""
+  [[ -s $(github_file) ]] || return 0
+  # Read as that account too: it could have put a link there.
+  login=$(setpriv --reuid="$GITHUB_ID" --regid="$GITHUB_ID" --clear-groups jq -r .login "$(github_file)") || return 0
+  [[ $login =~ ^[A-Za-z0-9-]+$ ]] || return 0
+  SUGGEST_USERNAME=${login,,}
+  [[ $SUGGEST_USERNAME =~ ^[a-z_] ]] || SUGGEST_USERNAME=u$SUGGEST_USERNAME
+  SUGGEST_USERNAME=${SUGGEST_USERNAME:0:32}
+  name=$(setpriv --reuid="$GITHUB_ID" --regid="$GITHUB_ID" --clear-groups \
+    curl -fsS --proto =https --max-time 10 "https://api.github.com/users/$login" 2>/dev/null |
+    jq -r '.name // ""' 2>/dev/null) || name=""
+  SUGGEST_NAME=$(printf '%s' "$name" | tr -d ':,[:cntrl:]')
+  SUGGEST_NAME=${SUGGEST_NAME:0:80}
+}
+
+# Everything the phone is needed for before the account. Returns when online and
+# signed in, or when the owner goes on without GitHub.
+connect() {
+  local error="" wifi choices
+  while :; do
+    wifi=false
+    if ! online; then
+      wifi=true
+      scan
+    fi
+    choices=$(jq -nc --arg token "$TOKEN" --arg error "$error" --argjson wifi "$wifi" \
+      '{token: $token, error: $error, wifi: $wifi, networks: $ARGS.positional}' --args -- "${NETWORKS[@]}") || return 1
+    ask start "$choices" || return 1
+    # Without GitHub no network is needed, so none may have been picked.
+    if [[ $wifi == "true" && -n ${ANSWER[ssid]:-} ]]; then
+      clear
+      echo "  Connecting to ${ANSWER[ssid]}..."
+      if ! wifi_join "${ANSWER[ssid]}" "${ANSWER[wifi_password]}"; then
+        error="That network did not let the device in. Check the name and password."
+        continue
+      fi
+    else
+      wifi_again || true
+    fi
+    [[ ${ANSWER[github]} == "yes" ]] || return 0
+    if ! online; then
+      error="The device cannot reach GitHub on that network. A network with its own sign-in page does not work here."
+      continue
+    fi
+    clear
+    if sign_in_github; then
+      return 0
+    fi
+    error="The GitHub sign-in did not finish. Try again, or continue without it."
+    rm -rf "$WORK/github"
+  done
+}
+
+# The account's questions, answered on the phone.
+account() {
+  local error="" choices taken=""
+  suggest
+  [[ ! -f $PROVISIONING_DIR/setup-user ]] || taken=$(<"$PROVISIONING_DIR/setup-user")
+  while :; do
+    choices=$(jq -nc --arg token "$TOKEN" --arg error "$error" --arg username "${taken:-$SUGGEST_USERNAME}" \
+      --arg full_name "$SUGGEST_NAME" '$ARGS.named') || return 1
+    ask account "$choices" || return 1
+    username=${ANSWER[username]}
+    # An account an earlier attempt made is the one to finish.
+    [[ -z $taken ]] || username=$taken
+    if [[ ! $username =~ $OMARCHY_USERNAME_PATTERN || $username =~ $OMARCHY_RESERVED_USERNAMES ]] ||
+      { [[ -z $taken ]] && omarchy_username_taken "$username"; }; then
+      error="That username is used by the system. Pick another."
+      continue
+    fi
+    password=${ANSWER[password]}
+    full_name=${ANSWER[full_name]}
+    timezone=${ANSWER[timezone]}
+    [[ -f /usr/share/zoneinfo/$timezone ]] || timezone=UTC
+    ANSWER=()
+    # The hotspot took the Wi-Fi, and the desktop wants it back.
+    wifi_again || true
+    return 0
+  done
+}
+
+# Omarchy's questions on the keyboard instead, from the start.
+by_keyboard() {
+  trap - INT EXIT
+  touch "$BY_KEYBOARD"
+  # The page does not hear Ctrl+C, and only it runs as this account.
+  pkill -KILL -U "$PAGE_ID" || true
+  hotspot_down
+  rm -rf "$WORK"
+  wifi_again || true
+  exec "$OWNER" --attempt
+}
+
+declare -A ANSWER=()
+
+# The questions Omarchy's run_setup asks, in its order. Errors do not stop a
+# function called this way, so each step says what to do when it fails.
+greeter_screen() { :; }
+language_form() { language=en; }
+keyboard_form() { keyboard=us; }
+confirm_form() { return 0; }
+user_form() {
+  WLAN=$(wlan) || WLAN=""
+  if [[ -z $WLAN ]] || ! command -v dnsmasq >/dev/null; then
+    echo "No hotspot can be started, so the questions come here."
+    sleep 3
+    by_keyboard
+  fi
+  install -d -m 755 "$WORK" || by_keyboard
+  HOTSPOT_NAME=SuiPlay-$(random_hex 2)
+  HOTSPOT_PASSWORD=$(random_hex 6)
+  TOKEN=$(random_hex 16)
+  trap by_keyboard INT
+  trap hotspot_down EXIT
+  # Left over from a start that stopped half way.
+  hotspot_down
+  connect || by_keyboard
+  account || by_keyboard
+  trap - INT
+  omarchy_generate_hostname
+}
+
+# The device has no keyboard, and a login screen would be the end of the road:
+# the owner stays signed in, as the installer sets it up (OSPIP001).
+install_autologin_once_cleanup() { :; }
+
+# After Omarchy made the account: the screen rule, the name, the sign-in, and the
+# offer to get the settings at the first desktop. Everything in the home folder
+# is written as the owner.
+eval "stock_$(declare -f finalize_user)"
+finalize_user() {
+  local result=0 home
+  stock_finalize_user || result=$?
+  home=$(getent passwd "$username" | cut -d: -f6)
+  [[ -z ${full_name:-} ]] || usermod -c "$full_name" "$username" || result=1
+  as_owner() { runuser -u "$username" -- env HOME="$home" PATH="$PATH" "$@"; }
+  as_owner omarchy-suiplay-setup --user || result=1
+  if [[ -s $(github_file) ]]; then
+    # The folder belongs to the sign-in account, so it reads its own file.
+    if setpriv --reuid="$GITHUB_ID" --regid="$GITHUB_ID" --clear-groups cat "$(github_file)" |
+      as_owner bash -c 'umask 077 && mkdir -p "$HOME/.local/state/omarchy-suiplay" &&
+        cat >"$HOME/.local/state/omarchy-suiplay/github.json" &&
+        touch "$HOME/.local/state/omarchy-suiplay/offer-settings"'; then
+      rm -rf "$WORK/github"
+    else
+      result=1
+    fi
+  fi
+  return "$result"
+}
+
+if [[ ${1:-} == "--attempt" ]]; then
+  run_setup
+  exit 0
+fi
+main

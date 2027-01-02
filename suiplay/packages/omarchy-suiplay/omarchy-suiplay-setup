@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # omarchy:summary=Set up the screen of a SuiPlay0X1, or undo it
-# omarchy:args=[--remove]
+# omarchy:args=[--remove|--user]
 # omarchy:examples=omarchy suiplay setup | omarchy suiplay setup --remove
 
 # Run as the desktop user, once after installing the package. Safe to repeat.
@@ -26,6 +26,18 @@ if ((EUID == 0)); then
   exit 1
 fi
 
+# Omarchy skips links in this folder, so the file loads the packaged rule. It
+# does nothing if the package is removed.
+screen_rule() {
+  mkdir -p "${HYPR_RULE%/*}"
+  cat >"$HYPR_RULE" <<'LUA'
+local rule = loadfile("/usr/share/omarchy-suiplay/hypr.lua")
+if rule then
+  rule()
+end
+LUA
+}
+
 boot_option() {
   mkdir -p "${PENDING%/*}"
   touch "$PENDING"
@@ -34,20 +46,18 @@ boot_option() {
   rm -f "$PENDING"
 }
 
+# Only the part of one account, for a second account on a device that is set up.
+if [[ ${1:-} == "--user" ]]; then
+  screen_rule
+  exit
+fi
+
 # Prints nothing when the option is not set. A real error stops the script.
 current=$(omarchy-boot-cmdline get "$BOOT_GROUP")
 
 case ${1:-} in
 "")
-  # Omarchy skips links in this folder, so the file loads the packaged rule.
-  # It does nothing if the package is removed.
-  mkdir -p "${HYPR_RULE%/*}"
-  cat >"$HYPR_RULE" <<'LUA'
-local rule = loadfile("/usr/share/omarchy-suiplay/hypr.lua")
-if rule then
-  rule()
-end
-LUA
+  screen_rule
   if [[ $current != "$BOOT_PARAMS" || -e $PENDING ]]; then
     boot_option set "$BOOT_GROUP" "$BOOT_PARAMS"
   fi
@@ -61,7 +71,7 @@ LUA
   echo "Removed. Restart to finish."
   ;;
 *)
-  echo "Usage: omarchy-suiplay-setup [--remove]" >&2
+  echo "Usage: omarchy-suiplay-setup [--remove|--user]" >&2
   exit 2
   ;;
 esac
