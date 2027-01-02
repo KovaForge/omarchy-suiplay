@@ -56,9 +56,9 @@ Now restart the device once. **GameOS should open as always.** If it does not, s
 suiplay/install/start-once player@192.0.2.10
 ```
 
-Then restart the device from GameOS's own menu, and have your phone at hand. Omarchy opens, that one time.
+Then restart the device from GameOS's own menu, and have your phone at hand. Omarchy opens, that one time. Its first start takes a few minutes, because it sets itself up for the device. Every start after that should open GameOS again (the first try on the device has to prove it), so run this line each time you want Omarchy.
 
-**A system without an account** shows two codes after it has set itself up: one joins the device's hotspot, the other opens its page. Give the Wi-Fi if it asks, sign in with GitHub or go on without, then choose the username and the password or PIN. The desktop follows. Have the USB keyboard near: if no hotspot can be started, Omarchy's own questions come on the screen instead, and Ctrl+C brings them too. If you switch the device off before the account exists, the next Omarchy start asks again. Its first start takes a few minutes, because it sets itself up for the device. Every start after that should open GameOS again (the first try on the device has to prove it), so run this line each time you want Omarchy.
+**A system without an account** shows two codes after it has set itself up: one joins the device's hotspot, the other opens its page. Give the Wi-Fi if it asks, sign in with GitHub or go on without, then choose the username and the password or PIN. The desktop follows. Have the USB keyboard near: if no hotspot can be started, Omarchy's own questions come on the screen instead, and Ctrl+C brings them too. If you switch the device off before the account exists, the next Omarchy start asks again.
 
 Changed your mind before restarting? Add ` --cancel`.
 
