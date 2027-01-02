@@ -29,6 +29,7 @@ jobs:
       - run: suiplay/test-dpad
       - run: suiplay/test-config
       - run: suiplay/test-first-run
+      - run: suiplay/test-pin
 
   disk-image:
     runs-on: ubuntu-26.04

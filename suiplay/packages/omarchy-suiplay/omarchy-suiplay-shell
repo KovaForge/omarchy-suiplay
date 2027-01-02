@@ -4,10 +4,11 @@
 # omarchy:args=<apply|remove|status>
 # omarchy:hidden=true
 
-# Small patches for Omarchy's own files, until Omarchy has its own fixes: three
+# Small patches for Omarchy's own files, until Omarchy has its own fixes: two
 # for touch in the shell, one that dims the panel instead of switching it off,
-# one that adds the close entries to the menu and one that keeps the keyboard
-# out of it.
+# one that adds the close entries to the menu, one that keeps the keyboard out
+# of it, and four for the PIN: the pad on the lock and login screen, and the
+# check in each one's PAM file.
 # A patch goes in only when the file is exactly the one it was made for: after an
 # Omarchy update that changed it, the stock file stays and this says so.
 
@@ -16,10 +17,16 @@ set -euo pipefail
 shell=${OMARCHY_SUIPLAY_SHELL:-/usr/share/omarchy/shell}
 defaults=${OMARCHY_SUIPLAY_DEFAULTS:-/usr/share/omarchy/default/omarchy}
 bin=${OMARCHY_SUIPLAY_BIN:-/usr/bin}
+splash=${OMARCHY_SUIPLAY_SPLASH:-/usr/share/omarchy/default/splash/ui}
+pam=${OMARCHY_SUIPLAY_PAM:-/etc/pam.d}
 patches=${OMARCHY_SUIPLAY_PATCHES:-/usr/share/omarchy-suiplay/patches}
 # Patch, file, and the file's checksum in Omarchy 4.6.3
 known=(
-  "lock-keyboard $shell/plugins/lock/LockView.qml 24b0833d34db9e6b21dc83460c31ddd011f7ac7ae2ddf8257d03e641bfb929bd"
+  "pin-lock $shell/plugins/lock/LockView.qml 24b0833d34db9e6b21dc83460c31ddd011f7ac7ae2ddf8257d03e641bfb929bd"
+  "pin-login $splash/Splash.qml f11d37eea0fecc36b53fc2ab4027c4f8af7bc993da154e7efc78256dafe21647"
+  # Both keep the password working when the PIN command or its service fails.
+  "pin-lock-pam $pam/omarchy-lock-password 1740b095412602a0db96fb810e0782ce9f3f155d489da4cb98db36d5b592baac"
+  "pin-login-pam $pam/omarchy-login 36d98bb6228e4400b2916d399bb2fab391d8f6e8b4792fd63ef8769120a112a2"
   "panel-keyboard $shell/Ui/KeyboardPanel.qml 083480613764e8342c254cfab8a4efd7e882b835e3b3717292b96e79989fda82"
   "notification-swipe $shell/plugins/notifications/Toast.qml ff642d710e740de9ba6a2bd601b6319afa44d04f3af21c8dcc580e00b6f690aa"
   "dim-on-lock $bin/omarchy-brightness-display f55f1b10bec427b5ab8ef45befe9c81504dd3f7078c9dac7f953094043dd6c22"

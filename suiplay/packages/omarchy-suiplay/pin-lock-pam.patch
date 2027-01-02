@@ -1,0 +1,16 @@
+--- a/pam.d/omarchy-lock-password
++++ b/pam.d/omarchy-lock-password
+@@ -1,9 +1,13 @@
+ #%PAM-1.0
+ auth       required                    pam_faillock.so preauth silent deny=10 unlock_time=120
++# SuiPlay0X1: a PIN opens this screen, and nothing else (omarchy-suiplay-pin).
++# What is not the PIN goes on to the password, as before.
++auth       [success=done default=ignore] pam_exec.so expose_authtok quiet /usr/bin/omarchy-suiplay-pin check
+ -auth      [success=2 default=ignore]  pam_systemd_home.so
+ auth       [success=1 default=bad]     pam_unix.so try_first_pass nullok
+ auth       [default=die]               pam_faillock.so authfail deny=10 unlock_time=120
+ auth       optional                    pam_permit.so
+ auth       required                    pam_env.so
+ auth       required                    pam_faillock.so authsucc
++-auth      optional                    pam_exec.so expose_authtok quiet /usr/bin/omarchy-suiplay-pin password
+ account    include                     system-local-login

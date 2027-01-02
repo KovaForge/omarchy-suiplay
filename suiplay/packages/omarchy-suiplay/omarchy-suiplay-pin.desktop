@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=PIN
+Comment=Set the PIN of the login and lock screen
+Exec=xdg-terminal-exec omarchy-suiplay-pin app
+Icon=preferences-system
+Categories=Settings;
+Keywords=pin;lock;login;password;

@@ -5,11 +5,16 @@
 # Reads the controller without taking it, so games still get the D-pad. No arrow
 # is typed while a full screen app is in front, or a game would get every press
 # twice. The Omarchy menu over such an app does get them.
+#
+# With --pad it types nothing and says what was pressed, one word a line, for
+# the number pad of the login and lock screen (SuiPlayPad.qml).
 
+import ctypes
 import glob
 import json
 import os
 import select
+import signal
 import struct
 import subprocess
 import sys
@@ -18,7 +23,8 @@ import time
 PAD = "Microsoft X-Box One Elite 2 pad"  # InputPlumber's controller
 EVENT = "qqHHi"
 SIZE = struct.calcsize(EVENT)
-EV_ABS, HAT_X, HAT_Y = 3, 16, 17
+EV_KEY, EV_ABS, HAT_X, HAT_Y = 1, 3, 16, 17
+BUTTONS = {304: "a", 305: "b", 307: "x", 315: "start"}
 EV_SYN, SYN_DROPPED = 0, 3  # events were lost, maybe a release among them
 KEYS = {(HAT_X, -1): "Left", (HAT_X, 1): "Right", (HAT_Y, -1): "Up", (HAT_Y, 1): "Down"}
 DELAY, INTERVAL = 0.4, 0.05  # a held direction repeats, as a held key does
@@ -38,6 +44,8 @@ def ask(what):
 
 
 def wanted():
+    if "--pad" in sys.argv:
+        return True
     try:
         if not ask("activewindow").get("fullscreen", 0) & 2:
             return True
@@ -52,10 +60,16 @@ def wanted():
 
 
 def press(key):
+    if "--pad" in sys.argv:
+        print(key.lower(), flush=True)
+        return
     subprocess.run(["wtype", "-k", key], timeout=2)
 
 
 def main():
+    if "--pad" in sys.argv:
+        # Ends with the screen that started it, or it would go on reading.
+        ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # PR_SET_PDEATHSIG
     held = {}  # axis: key, the latest last
     due = None
     with open(os.environ.get("OMARCHY_SUIPLAY_PAD") or find_pad(), "rb", buffering=0) as pad:
@@ -76,6 +90,8 @@ def main():
             if kind == EV_SYN and code == SYN_DROPPED:
                 held.clear()
                 due = None
+            if kind == EV_KEY and value == 1 and "--pad" in sys.argv and code in BUTTONS:
+                print(BUTTONS[code], flush=True)
             if kind != EV_ABS or code not in (HAT_X, HAT_Y):
                 continue
             held.pop(code, None)

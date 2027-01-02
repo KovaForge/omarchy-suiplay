@@ -15,7 +15,7 @@ The first thing a new owner does is sign in with GitHub. That creates the Omarch
    - No settings repository yet: the phone opens GitHub's new-repository page with the name and "private" filled in. The owner taps Create, then allows our app on that one repository.
    - A repository is there already: "Use the settings from this repository?", with a list of what would change.
    - "Not now" is always there. The device works without it.
-4. **A password or PIN** for this device.
+4. **A password and a PIN** for this device.
 5. The desktop.
 
 "Continue without GitHub" stays on the second screen, for when GitHub is down or not wanted.
@@ -95,12 +95,12 @@ The registration form also has a permission to create repositories. It would sav
 
 1. The device starts a hotspot and shows a code to join it and a code for the page. The page asks for the Wi-Fi network, when the device is not online, and offers "Sign in with GitHub" or "Continue without GitHub". Both are on this page, because the screen cannot be touched.
 2. The hotspot stops and the device joins. The screen shows GitHub's code, and the phone approves it over its own connection.
-3. The hotspot starts again, and the phone gives the username, name, password or PIN and time zone. So the password never crosses the home network, and no step needs the device's one radio as hotspot and client at once.
+3. The hotspot starts again, and the phone gives the username, name, password, PIN and time zone. The password has at least 8 characters and not only digits, as it can install and change everything. The PIN opens the login and lock screen only. So the password never crosses the home network, and no step needs the device's one radio as hotspot and client at once.
 4. Omarchy makes the account. The sign-in moves to it, and the first desktop opens `omarchy suiplay config`, which makes or restores the settings after a yes.
 
 What differs from [What the owner sees](#what-the-owner-sees): the settings step comes after the password, on the desktop, where the changes can be read and refused. There is no on-screen keyboard fallback: the setup screen is a console, and a USB keyboard with Ctrl+C gives Omarchy's own questions. SSH keys and the picture are not taken from GitHub.
 
-The owner stays signed in at every start, as the installer sets it up, because a login screen cannot be typed into without a keyboard. The drive is not encrypted.
+The owner stays signed in at every start, as the installer sets it up. After a sign-out or a desktop crash the login screen comes, which has a number pad and a keyboard of its own. The drive is not encrypted.
 
 What protects the page:
 

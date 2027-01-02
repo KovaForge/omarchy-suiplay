@@ -254,6 +254,7 @@ account() {
       continue
     fi
     password=${ANSWER[password]}
+    pin=${ANSWER[pin]:-}
     full_name=${ANSWER[full_name]}
     timezone=${ANSWER[timezone]}
     [[ -f /usr/share/zoneinfo/$timezone ]] || timezone=UTC
@@ -332,6 +333,11 @@ finalize_user() {
   [[ -z ${full_name:-} ]] || usermod -c "$full_name" "$username" || result=1
   as_owner() { runuser -u "$username" -- env HOME="$home" PATH="$PATH" "$@"; }
   as_owner omarchy-suiplay-setup --user || result=1
+  # Over a pipe, as the passwords are nowhere else. Without it the password
+  # signs in, and the PIN can be set later.
+  if [[ -n ${pin:-} ]]; then
+    printf '%s\0%s\0' "$password" "$pin" | omarchy-suiplay-pin set "$username" || echo "  The PIN was not saved. Set it later in the PIN app."
+  fi
   if [[ -s $(github_file) ]]; then
     # The folder belongs to the sign-in account, so it reads its own file.
     if setpriv --reuid="$GITHUB_ID" --regid="$GITHUB_ID" --clear-groups cat "$(github_file)" |

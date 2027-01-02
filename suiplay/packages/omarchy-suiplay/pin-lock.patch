@@ -1,0 +1,78 @@
+--- a/plugins/lock/LockView.qml
++++ b/plugins/lock/LockView.qml
+@@ -1,5 +1,6 @@
+ import QtQuick
+ import QtQuick.Effects
++import Quickshell
+ import qs.Commons
+ import qs.Commons as Commons
+ import qs.Ui
+@@ -161,6 +162,8 @@
+       width: root.fieldWidth
+       height: root.fieldHeight
+       anchors.centerIn: parent
++      anchors.horizontalCenterOffset: suiplayPad.item?.shiftX ?? 0
++      anchors.verticalCenterOffset: suiplayPad.item?.shiftY ?? 0
+       color: Commons.Color.lock.background
+       borderSpec: root.inputBorderSpec
+       radius: Style.cornerRadius
+@@ -194,8 +197,14 @@
+         horizontalAlignment: TextInput.AlignHCenter
+         activeFocusOnPress: true
+         clip: true
+-        enabled: root.inputEnabled && !root.authenticatingPassword
+-        readOnly: root.authenticatingPassword
++        // Stays on while a password is checked. Qt does not ask for the on-screen
++        // keyboard again when a field goes off and on with the same content, so a
++        // wrong password would leave no way to type. Submitting during a check
++        // does nothing, and a failed check clears the field.
++        enabled: root.inputEnabled
++        // With the SuiPlay's pad up, the field must not call that keyboard, which
++        // would cover the pad, and keys from a real one are taken below.
++        readOnly: suiplayPad.item !== null
+         echoMode: TextInput.Password
+         passwordCharacter: "\u25CF"
+         passwordMaskDelay: 0
+@@ -235,6 +244,12 @@
+           if (event.key === Qt.Key_Escape || (event.modifiers & Qt.ControlModifier && event.key === Qt.Key_U)) {
+             root.passwordTextEdited("")
+             event.accepted = true
++          } else if (passwordInput.readOnly) {
++            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) passwordInput.accepted()
++            else if (root.authenticatingPassword) {}
++            else if (event.key === Qt.Key_Backspace) root.passwordTextEdited(Array.from(root.passwordText).slice(0, -1).join(""))
++            else if (event.text >= " " && event.text !== "\x7f" && !(event.modifiers & (Qt.ControlModifier | Qt.MetaModifier))) root.passwordTextEdited(root.passwordText + event.text)
++            event.accepted = true
+           }
+         }
+       }
+@@ -275,6 +290,29 @@
+       }
+     }
+ 
++    // The number pad and full keyboard of the SuiPlay. Should it not load, the
++    // field stays as it was, with the on-screen keyboard.
++    Loader {
++      id: suiplayPad
++      anchors.fill: parent
++      source: "file:///usr/share/omarchy-suiplay/qml/SuiPlayPad.qml"
++      onLoaded: {
++        item.user = Quickshell.env("USER") || Quickshell.env("LOGNAME") || ""
++        item.busy = Qt.binding(() => root.authenticatingPassword || !root.inputEnabled)
++        item.tries = Qt.binding(() => root.failedAttempts)
++        item.foreground = Qt.binding(() => Commons.Color.lock.text)
++        item.background = Qt.binding(() => Commons.Color.background)
++        item.accent = Qt.binding(() => Commons.Color.lock.borderActive)
++      }
++    }
++
++    Connections {
++      target: suiplayPad.item
++      function onTyped(text) { root.wakeRequested(); root.passwordTextEdited(root.passwordText + text) }
++      function onErase() { root.wakeRequested(); root.passwordTextEdited(Array.from(root.passwordText).slice(0, -1).join("")) }
++      function onSubmit() { root.wakeRequested(); passwordInput.accepted() }
++    }
++
+     // The crossed-out icon has no meaning to a user who has never seen it — it
+     // is not intuitive that it signals a broken reader — so the words carry the
+     // explanation and the icon only reinforces it.

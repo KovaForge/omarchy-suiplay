@@ -1,0 +1,160 @@
+#!/bin/bash
+
+# Checks the PAM stacks of the login and lock screen with the PIN in them, with
+# the real Linux-PAM, faillock and unix passwords, in a throwaway Arch Linux
+# container. Needs podman and a network; skipped without podman.
+
+set -euo pipefail
+
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../test/shell.d/base-test.sh"
+
+command -v podman >/dev/null || { echo "skipped: no podman"; exit 0; }
+
+podman run --rm -i -v "$ROOT/suiplay:/suiplay:ro" docker.io/library/archlinux:latest bash -s <<'CONTAINER'
+set -euo pipefail
+pacman -Sy --noconfirm --needed python greetd patch >/dev/null 2>&1 || { echo "not ok - packages could not be installed"; exit 1; }
+package=/suiplay/packages/omarchy-suiplay
+ok() { echo "ok - $1"; }
+die() { echo "not ok - $1"; exit 1; }
+
+useradd -m -u 1000 owner
+echo 'owner:right password' | chpasswd
+# Omarchy's faillock limit (increase-lockout-limit.sh).
+sed -i 's|^\(auth\s\+required\s\+pam_faillock.so\)\s\+preauth.*$|\1 preauth silent deny=10 unlock_time=120|
+  s|^\(auth\s\+\[default=die\]\s\+pam_faillock.so\)\s\+authfail.*$|\1 authfail deny=10 unlock_time=120|' /etc/pam.d/system-auth
+# The same number for the lines of system-auth that name none.
+echo "deny = 10" >>/etc/security/faillock.conf
+install -m755 "$package/omarchy-suiplay-pin" /usr/bin/
+install -Dm644 /suiplay/fixtures/omarchy-login /etc/pam.d/omarchy-login
+install -Dm644 /suiplay/fixtures/omarchy-lock-password /etc/pam.d/omarchy-lock-password
+mkdir -p /usr/share/omarchy/default/splash
+touch /usr/share/omarchy/default/splash/login-session.env
+patch -sf -F0 /etc/pam.d/omarchy-login "$package/pin-login-pam.patch"
+patch -sf -F0 /etc/pam.d/omarchy-lock-password "$package/pin-lock-pam.patch"
+# A stand-in where the keyring would be opened, to see whether it is reached.
+sed -i 's|^-auth     optional                    pam_gnome_keyring.so$|auth      optional                    pam_exec.so quiet /usr/bin/touch /tmp/keyring|' /etc/pam.d/omarchy-login
+mkdir -p /home/owner/.local/share/keyrings && touch /home/owner/.local/share/keyrings/login.keyring
+
+# systemd's part: a process per connection.
+cat >/tmp/socket.py <<'PY'
+import os, socket, subprocess
+listener = socket.socket(socket.AF_UNIX)
+listener.bind("/run/omarchy-suiplay-pin.sock")
+os.chmod("/run/omarchy-suiplay-pin.sock", 0o666)
+listener.listen()
+while True:
+    connection, _ = listener.accept()
+    subprocess.Popen(["/usr/bin/omarchy-suiplay-pin", "serve"], stdin=connection.fileno())
+    connection.close()
+PY
+python3 -I /tmp/socket.py &
+for ((try = 0; try < 50; try++)); do [[ -S /run/omarchy-suiplay-pin.sock ]] && break; sleep 0.1; done
+
+# sign-in SERVICE TYPED: what greetd and the lock screen do. "auto" is greetd's
+# automatic sign-in, which asks nothing.
+cat >/tmp/sign-in.py <<'PY'
+import ctypes as c, sys
+class Message(c.Structure): _fields_ = [("style", c.c_int), ("text", c.c_char_p)]
+class Response(c.Structure): _fields_ = [("text", c.c_void_p), ("code", c.c_int)]
+Conv = c.CFUNCTYPE(c.c_int, c.c_int, c.POINTER(c.POINTER(Message)), c.POINTER(c.POINTER(Response)), c.c_void_p)
+class PamConv(c.Structure): _fields_ = [("conv", Conv), ("data", c.c_void_p)]
+libc, pam = c.CDLL("libc.so.6"), c.CDLL("libpam.so.0")
+libc.calloc.restype = libc.strdup.restype = c.c_void_p
+service, typed = sys.argv[1], sys.argv[2]
+prompts = 0
+def converse(count, messages, responses, data):
+    global prompts
+    array = c.cast(libc.calloc(count, c.sizeof(Response)), c.POINTER(Response))
+    for i in range(count):
+        if messages[i].contents.style in (1, 2):
+            prompts += 1
+            array[i].text = libc.strdup(typed.encode())
+    responses[0] = array
+    return 0
+handle = c.c_void_p()
+conv = PamConv(Conv(converse), None)
+pam.pam_start(service.encode(), b"owner", c.byref(conv), c.byref(handle))
+if typed != "auto":
+    if pam.pam_authenticate(handle, 0): sys.exit(1)
+    if pam.pam_acct_mgmt(handle, 0): sys.exit(3)
+    if prompts != 1: sys.exit(4)
+if service == "omarchy-login":
+    if pam.pam_setcred(handle, 2): sys.exit(5)
+    if pam.pam_open_session(handle, 0): sys.exit(6)
+PY
+login() { rm -f /tmp/keyring; python3 -I /tmp/sign-in.py omarchy-login "$1" 2>/dev/null; }
+lock() { setpriv --reuid=1000 --regid=1000 --clear-groups python3 -I /tmp/sign-in.py omarchy-lock-password "$1" 2>/dev/null; }
+# The lock screen can only count in a file that is there: the first sign-in, as
+# root, makes it, as on a device.
+forgive() { faillock --user owner --reset; }
+set_pin() { printf '%s\0%s\0' 'right password' 246813 | omarchy-suiplay-pin set owner; }
+is() { [[ $(omarchy-suiplay-pin status owner) == "$1" ]] || die "$2"; }
+
+for screen in login lock; do
+  forgive
+  $screen 'right password' || die "$screen: the password, with no PIN set ($?)"
+  ! $screen 246813 || die "$screen: no PIN set, no PIN"
+  ! $screen 'wrong password' || die "$screen: a wrong password"
+  set_pin
+  forgive
+  $screen 246813 || die "$screen: the PIN ($?)"
+  $screen 'right password' || die "$screen: the password, with a PIN set ($?)"
+  ! $screen 111112 || die "$screen: a wrong PIN"
+  ! $screen 'wrong password' || die "$screen: a wrong password, with a PIN set"
+  ok "$screen: the PIN and the password both open it, asked once, and nothing else does"
+
+  forgive
+  for _ in 1 2 3 4 5; do ! $screen 111112 || die "$screen: a wrong PIN"; done
+  is off "$screen: five wrong PINs"
+  ! $screen 246813 || die "$screen: the PIN is off"
+  $screen 'right password' || die "$screen: the password still opens ($?)"
+  is set "$screen: the password turns the PIN on again"
+  forgive
+  $screen 246813 || die "$screen: the PIN again"
+  ok "$screen: five wrong PINs turn it off, and the password turns it back on"
+
+  set_pin
+  forgive
+  for _ in {1..10}; do ! $screen 'wrong password' || die "$screen: a wrong password"; done
+  ! $screen 246813 || die "$screen: a locked account stays locked for the PIN"
+  is set "$screen: and the try was not used"
+  ! $screen 'right password' || die "$screen: Omarchy's lockout"
+  forgive
+  ok "$screen: Omarchy's lockout after ten wrong tries covers the PIN too"
+
+  echo nonsense >/var/lib/omarchy-suiplay/pin/owner
+  ! $screen 246813 || die "$screen: a damaged file"
+  $screen 'right password' || die "$screen: the password with a damaged PIN file ($?)"
+  rm /var/lib/omarchy-suiplay/pin/owner
+  $screen 'right password' || die "$screen: the password with no PIN file"
+  ok "$screen: a damaged or missing PIN file leaves the password working"
+done
+
+set_pin
+forgive
+login 246813 && [[ ! -e /tmp/keyring ]] || die "the keyring is not tried with the PIN"
+login 'right password' && [[ -e /tmp/keyring ]] || die "the password still reaches the keyring"
+login auto || die "the automatic sign-in ($?)"
+ok "the keyring is only tried with the password, and the automatic sign-in is unchanged"
+
+# sudo, su, polkit and SSH all check with system-auth, which has no PIN.
+printf 'auth include system-auth\naccount include system-auth\n' >/etc/pam.d/like-sudo
+forgive
+! python3 -I /tmp/sign-in.py like-sudo 246813 2>/dev/null || die "the PIN opens nothing else"
+forgive
+python3 -I /tmp/sign-in.py like-sudo 'right password' 2>/dev/null || die "the password elsewhere"
+! grep -rl omarchy-suiplay-pin /etc/pam.d | grep -vE 'omarchy-(login|lock-password)$' || die "no other PAM service"
+ok "the PIN opens nothing else"
+
+mv /usr/bin/omarchy-suiplay-pin /tmp/gone
+forgive
+login 'right password' || die "login without the PIN command ($?)"
+lock 'right password' || die "lock without the PIN command"
+! login 246813 || die "no command, no PIN"
+mv /tmp/gone /usr/bin/omarchy-suiplay-pin
+rm /run/omarchy-suiplay-pin.sock
+forgive
+login 'right password' && lock 'right password' || die "without the PIN service"
+! login 246813 || die "no service, no PIN"
+ok "without the PIN command or its service, the password opens both screens"
+CONTAINER

@@ -1,6 +1,6 @@
 # OSPIP004: our patches
 
-Status: record, current on 1 January 2027 for `omarchy-suiplay` 0.1.0-11 on Omarchy 4.6.3.
+Status: record, current on 2 January 2027 for `omarchy-suiplay` 0.1.0-15 on Omarchy 4.6.3.
 
 Every change we make to software we did not write is listed here. Add, change or remove the entry in the same commit as the patch.
 
@@ -10,18 +10,23 @@ The files are in `suiplay/packages/omarchy-suiplay/`. `omarchy-suiplay-shell` ap
 
 | Patch | Omarchy file | What it does | Why | Without it | Drop when |
 | --- | --- | --- | --- | --- | --- |
-| `lock-keyboard.patch` | `shell/plugins/lock/LockView.qml` | Keeps the password field on while the password is checked | Qt does not bring the on-screen keyboard back for a field that went off and on | One wrong password leaves no way to type | Qt or Omarchy fixes it |
+| `pin-lock.patch` | `shell/plugins/lock/LockView.qml` | Loads the number pad and keyboard (`SuiPlayPad.qml`), moves the field clear of it, and takes a real keyboard's keys itself so the on-screen one does not open over the pad. Keeps the field on while the password is checked | A PIN needs a pad, and Qt does not bring the on-screen keyboard back for a field that went off and on | Unlocking needs squeekboard, and one wrong password leaves no way to type | Omarchy has a touch PIN pad |
+| `pin-login.patch` | `default/splash/ui/Splash.qml` | Loads the same pad when there is a user to sign in, so at the login screen and not at drive unlock | The login screen covers the on-screen keyboard (its window is on the overlay layer), so nothing could be typed there | No way to sign in without a USB keyboard | Omarchy's login screen can be typed into by touch |
+| `pin-lock-pam.patch` | `/etc/pam.d/omarchy-lock-password` | Asks `omarchy-suiplay-pin` first. Anything but the right PIN goes on to the password | The PIN | No PIN on the lock screen | Omarchy has a PIN of its own |
+| `pin-login-pam.patch` | `/etc/pam.d/omarchy-login` | The same at the login screen, after the lockout check. A PIN sign-in ends there, so the keyring is not tried with it | The PIN | No PIN at the login screen | Omarchy has a PIN of its own |
 | `panel-keyboard.patch` | `shell/Ui/KeyboardPanel.qml` | Keeps panels above the on-screen keyboard and scrolls to the field being typed in | A tap on a key landed on the panel and closed it | A Wi-Fi password cannot be typed by touch | Omarchy's panels make room for a keyboard |
 | `notification-swipe.patch` | `shell/plugins/notifications/Toast.qml` | Closes a notification with a sideways swipe | A finger cannot hover or right-click | No easy way to close one by touch | Omarchy has a touch way to close it |
 | `dim-on-lock.patch` | `bin/omarchy-brightness-display` | `off` dims the backlight to 1% and keeps the panel powered, `on` restores it | The device stops when the panel is switched back on after a long time off ([progress](OSPIP001-progress.md)) | Locking switches the panel off | The cause is found and fixed |
 | `close-menu.patch` | `default/omarchy/omarchy-menu.jsonc` | Adds **Close window** to the menu, second on its first page, and the short menu with **Close this app** that Quick Access shows over a full screen app | A full screen app hides the top bar, and the SuiPlay has no keyboard to close it with | No menu entry closes an app | Omarchy has a touch way to close a full screen app |
 | `menu-keyboard.patch` | `shell/plugins/menu/Menu.qml` | Makes the search line read only, so the menu does not bring up the on-screen keyboard, and has the key handler type and paste into it. Compose and dead keys do not work there | The keyboard came up behind the menu, and a tap on one of its keys closes the menu (Omarchy issue 9029) | Opening the menu shows a keyboard that cannot type in it | Omarchy can be typed in by touch |
 
-Check on the device, also after every Omarchy update. All six must say `patched`:
+Check on the device, also after every Omarchy update. All nine must say `patched`:
 
 ```bash
 omarchy-suiplay-shell status
 ```
+
+`/etc/pam.d/omarchy-login` is a configuration file of `omarchy-settings`: pacman keeps our changed copy when a new version arrives and leaves theirs as `omarchy-login.pacnew`. Compare the two after such an update. `omarchy-apply-lock` writes `omarchy-lock-password` anew, which takes the PIN off the lock screen until the next update adds it again.
 
 ## Settings the package changes
 
@@ -32,7 +37,8 @@ These leave Omarchy's files as they are.
 | `hypr.lua` | Screen and touch rotation, scale, the Quick Access and RC buttons, the keyboard above the lock screen and, while it is up, a full screen app 99.9% opaque, so that Hyprland draws the keyboard over it |
 | `omarchy-suiplay-fcitx5.conf` | fcitx5 does not start, because the on-screen keyboard is the one input method |
 | `omarchy-suiplay.gschema.override` | Switches the on-screen keyboard on |
-| `omarchy-suiplay-dpad` and its service | The D-pad types arrow keys, except over a full screen app |
+| `omarchy-suiplay-dpad` and its service | The D-pad types arrow keys, except over a full screen app. With `--pad` it tells the number pad what was pressed |
+| `omarchy-suiplay-pin`, its socket and service | Stores and checks the PIN as root. PAM reaches it through `pam_exec` |
 | `omarchy-suiplay-setup` | Adds the boot option that turns the boot screens |
 | `24-omarchy-suiplay.yaml`, `omarchy-suiplay-buttons.yaml` | Controller profile and button map |
 

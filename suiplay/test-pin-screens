@@ -1,0 +1,324 @@
+#!/bin/bash
+
+# Runs the login screen and the lock screen of Omarchy 4.6.3, patched, on a
+# nested compositor at the SuiPlay's size, and works the number pad: presses
+# through a virtual pointer (which Qt treats as it does a finger), and the
+# controller through a pipe. greetd is a stand-in; nothing is authenticated.
+#
+#   suiplay/test-pin-screens [picture-folder]
+#
+# Needs a Wayland session with Hyprland, quickshell, wtype and Omarchy 4.6.3's
+# files (SUIPLAY_OMARCHY, else /usr/share/omarchy). Skipped without them.
+
+set -euo pipefail
+
+here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+if [[ ${OMARCHY_TEST_HEADLESS_ACTIVE:-0} != "1" ]]; then
+  [[ -n ${WAYLAND_DISPLAY:-} ]] && command -v Hyprland quickshell wtype >/dev/null || { echo "skipped: no Wayland session with Hyprland, quickshell and wtype"; exit 0; }
+  # Never on the live desktop.
+  unset OMARCHY_TEST_USE_LIVE_COMPOSITOR
+  exec "$here/../test/headless" "$0" "$@"
+fi
+
+source "$here/../test/shell.d/base-test.sh"
+
+omarchy=${SUIPLAY_OMARCHY:-/usr/share/omarchy}
+package="$ROOT/suiplay/packages/omarchy-suiplay"
+for file in Splash.qml:default/splash/ui/Splash.qml LockView.qml:shell/plugins/lock/LockView.qml; do
+  cmp -s "$here/fixtures/${file%%:*}" "$omarchy/${file#*:}" || { echo "skipped: $omarchy is not Omarchy 4.6.3"; exit 0; }
+done
+
+tmp=$(mktemp -d)
+pictures=${1:-$tmp/pictures}
+mkdir -p "$pictures" "$tmp"/{bin,home}
+shell=""
+cleanup() {
+  exec 8>&- || true
+  kill ${shell:-} ${greetd:-} 2>/dev/null || true
+  rm -rf "$tmp"
+}
+trap cleanup EXIT
+
+# The pad as installed, but for the commands it runs, and saying where its keys are.
+printf '#!/bin/bash\ncat %q\n' "$tmp/pin-state" >"$tmp/bin/pin"
+chmod +x "$tmp/bin/pin"
+echo set >"$tmp/pin-state"
+sed -e "s|\[\"busctl\".*\"false\"\]|[\"true\"]|" -e "s|/usr/bin/omarchy-suiplay-dpad|$package/omarchy-suiplay-dpad|" \
+  -e "s|/usr/bin/omarchy-suiplay-pin|$tmp/bin/pin|" "$package/SuiPlayPad.qml" | head -n -1 >"$tmp/SuiPlayPad.qml"
+cat >>"$tmp/SuiPlayPad.qml" <<'QML'
+
+  function report(item) {
+    if (item.objectName.startsWith("key-")) {
+      const at = item.mapToItem(null, item.width / 2, item.height / 2)
+      console.log("KEY " + item.objectName.slice(4) + " " + Math.round(at.x) + " " + Math.round(at.y) + " END")
+    }
+    for (const child of item.children) report(child)
+  }
+  Timer {
+    interval: 500
+    running: true
+    repeat: true
+    onTriggered: { console.log("PAD " + pad.full + " " + pad.width + " " + pad.height); pad.report(pad) }
+  }
+}
+QML
+patched() { patch -sf -F0 -o "$2" "$1" "$package/$3.patch"; sed -i "s|file:///usr/share/omarchy-suiplay/qml/SuiPlayPad.qml|file://$tmp/SuiPlayPad.qml|" "$2"; }
+
+# A press and release at a point of the screen, through wlroots' virtual pointer.
+cat >"$tmp/press.py" <<'PY'
+import os, socket, struct, sys, time
+x, y, width, height = map(int, sys.argv[1:])
+s = socket.socket(socket.AF_UNIX)
+s.connect(os.path.join(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"]))
+def send(obj, opcode, body=b""):
+    s.sendall(struct.pack("II", obj, (8 + len(body)) << 16 | opcode) + body)
+def text(value):
+    data = value.encode() + b"\0"
+    return struct.pack("I", len(data)) + data + b"\0" * (-len(data) % 4)
+buffer = b""
+def events():
+    global buffer
+    while True:
+        while len(buffer) >= 8:
+            obj, word = struct.unpack("II", buffer[:8])
+            size = word >> 16
+            if len(buffer) < size:
+                break
+            body, buffer = buffer[8:size], buffer[size:]
+            yield obj, word & 0xffff, body
+        buffer += s.recv(65536)
+send(1, 1, struct.pack("I", 2))  # registry
+send(1, 0, struct.pack("I", 3))  # sync
+manager = None
+for obj, opcode, body in events():
+    if obj == 2 and opcode == 0:
+        name, length = struct.unpack("II", body[:8])
+        if body[8:8 + length - 1] == b"zwlr_virtual_pointer_manager_v1":
+            manager = name
+    if obj == 3:
+        break
+send(2, 0, struct.pack("I", manager) + text("zwlr_virtual_pointer_manager_v1") + struct.pack("II", 1, 4))
+send(4, 0, struct.pack("II", 0, 5))  # pointer
+now = int(time.monotonic() * 1000) & 0xffffffff
+def frame():
+    send(5, 4)
+send(5, 1, struct.pack("IIIII", now, x, y, width, height)); frame(); time.sleep(0.05)
+send(5, 2, struct.pack("III", now, 272, 1)); frame(); time.sleep(0.04)
+send(5, 2, struct.pack("III", now + 40, 272, 0)); frame()
+send(1, 0, struct.pack("I", 6))
+for obj, opcode, body in events():
+    if obj == 6:
+        break
+PY
+
+screen() { # MODE SCALE
+  hyprctl eval "hl.monitor({ output = 'HEADLESS-1', mode = '$1@60', position = '0x0', scale = $2 })" >/dev/null
+  sleep 0.5
+  width=$((${1%x*} / $2)) height=$((${1#*x} / $2))
+}
+# Where a key is now, as the pad last said.
+at() { grep -F " KEY $1 " "$tmp/log" | tail -n 1 | sed -E 's/.* KEY [^ ]+ ([0-9]+) ([0-9]+) END.*/\1 \2/'; }
+press() {
+  local key point
+  for key in "$@"; do
+    point=$(at "$key")
+    [[ -n $point ]] || fail "no key $key" "$(tail -20 "$tmp/log")"
+    # shellcheck disable=SC2086
+    python3 -I "$tmp/press.py" $point "$width" "$height"
+    sleep 0.15
+  done
+}
+# The pad says its keys twice a second: wait for the ones after a change.
+settle() { sleep 1.2; }
+picture() { sleep 0.4; grim -o HEADLESS-1 "$pictures/$1.png"; }
+wait_for() { local try; for ((try = 0; try < 100; try++)); do grep -qF -- "$1" "$2" 2>/dev/null && return; sleep 0.1; done; fail "$3" "$(tail -30 "$tmp/log"; cat "$2" 2>/dev/null)"; }
+event() { python3 -c 'import struct,sys; sys.stdout.buffer.write(struct.pack("qqHHi",0,0,*map(int,sys.argv[1:])))' "$@"; }
+pad_way() { event 3 "$1" "$2" >&8; event 3 "$1" 0 >&8; sleep 0.15; }
+button() { event 1 "$1" 1 >&8; event 1 "$1" 0 >&8; sleep 0.15; }
+
+mkfifo "$tmp/controller"
+exec 8<>"$tmp/controller"
+export OMARCHY_SUIPLAY_PAD="$tmp/controller" QT_QPA_PLATFORM=wayland
+
+run_shell() { # CONFIG
+  : >"$tmp/log"
+  HOME="$tmp/home" quickshell --path "$1" >"$tmp/log" 2>&1 &
+  shell=$!
+  wait_for " KEY enter " "$tmp/log" "the pad did not come up"
+  settle
+}
+stop_shell() { kill "$shell" 2>/dev/null || true; wait "$shell" 2>/dev/null || true; shell=""; }
+
+# ------------------------------------------------------------ the login screen
+
+cp -r "$omarchy/default/splash/ui" "$tmp/greeter"
+chmod -R u+w "$tmp/greeter"
+patched "$here/fixtures/Splash.qml" "$tmp/greeter/Splash.qml" pin-login
+
+# greetd's side of the conversation: takes 246813 and a password with marks.
+cat >"$tmp/greetd.py" <<'PY'
+import json, os, socket, struct, sys
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(sys.argv[1])
+listener.listen()
+def read(connection, size):
+    data = b""
+    while len(data) < size:
+        part = connection.recv(size - len(data))
+        if not part:
+            raise EOFError
+        data += part
+    return data
+while True:
+    connection, _ = listener.accept()
+    try:
+        while True:
+            message = json.loads(read(connection, struct.unpack("=I", read(connection, 4))[0]))
+            with open(sys.argv[2], "a") as log:
+                if message["type"] == "post_auth_message_response":
+                    log.write("typed " + message["response"] + "\n")
+            reply = {"type": "success"}
+            if message["type"] == "create_session":
+                reply = {"type": "auth_message", "auth_message_type": "secret", "auth_message": "Password:"}
+            elif message["type"] == "post_auth_message_response" and message["response"] not in sys.argv[3:]:
+                reply = {"type": "error", "error_type": "auth_error", "description": "no"}
+            data = json.dumps(reply).encode()
+            connection.sendall(struct.pack("=I", len(data)) + data)
+    except (EOFError, OSError):
+        pass
+PY
+python3 -I "$tmp/greetd.py" "$tmp/greetd.sock" "$tmp/greetd.log" 'Pa!1 b' 2>/dev/null &
+greetd=$!
+export GREETD_SOCK="$tmp/greetd.sock" OMARCHY_GREETER_USER=owner
+
+for turn in portrait:1200x1920 landscape:1920x1200; do
+  way=${turn%:*}
+  : >"$tmp/greetd.log"
+  screen "${turn#*:}" 2
+  run_shell "$tmp/greeter/greeter.qml"
+  picture "login-$way"
+  press 1 2 3 erase 4 5
+  picture "login-$way-typed"
+  press enter
+  wait_for "typed 1245" "$tmp/greetd.log" "login $way: touch types, deletes and enters"
+  sleep 0.5
+  picture "login-$way-wrong"
+  press abc
+  settle
+  picture "login-$way-letters"
+  press shift p a symbols
+  settle
+  press '!' 123
+  settle
+  press 1 abc
+  settle
+  press space b enter
+  wait_for "typed Pa!1 b" "$tmp/greetd.log" "login $way: a password with capitals, marks and spaces by touch"
+  pass "login screen, $way: touch types a PIN, deletes, and types any password behind ABC"
+  stop_shell
+
+  : >"$tmp/greetd.log"
+  run_shell "$tmp/greeter/greeter.qml"
+  # The first press only shows the frame, on 1. Right to 2, down twice to 8, A.
+  pad_way 16 1; pad_way 16 1; pad_way 17 1; pad_way 17 1; button 304
+  picture "login-$way-controller"
+  # B takes it off again, A types it once more, Start enters.
+  button 305; button 304; button 304; button 315
+  wait_for "typed 88" "$tmp/greetd.log" "login $way: D-pad and buttons"
+  pass "login screen, $way: the D-pad and buttons type, delete and enter"
+  stop_shell
+done
+
+echo off >"$tmp/pin-state"
+screen 1200x1920 2
+run_shell "$tmp/greeter/greeter.qml"
+picture login-portrait-pin-off
+stop_shell
+echo set >"$tmp/pin-state"
+
+# ------------------------------------------------------------- the lock screen
+
+cp -r "$omarchy/shell" "$tmp/lock"
+chmod -R u+w "$tmp/lock"
+patched "$here/fixtures/LockView.qml" "$tmp/lock/plugins/lock/LockView.qml" pin-lock
+cat >"$tmp/lock/shell.qml" <<'QML'
+import QtQuick
+import Quickshell
+import Quickshell.Wayland
+import "plugins/lock"
+
+// The lock view alone, as the lock service holds it, without locking anything.
+ShellRoot {
+  PanelWindow {
+    anchors { top: true; bottom: true; left: true; right: true }
+    exclusionMode: ExclusionMode.Ignore
+    WlrLayershell.layer: WlrLayer.Overlay
+    WlrLayershell.keyboardFocus: WlrKeyboardFocus.Exclusive
+
+    LockView {
+      anchors.fill: parent
+      loadBackground: false
+      onPasswordTextEdited: text => passwordText = text
+      onSubmitPassword: password => {
+        console.log("SUBMIT [" + password + "]")
+        failedAttempts++
+        failureMessage = "Wrong"
+      }
+      onClearFailureRequested: failureMessage = ""
+    }
+  }
+}
+QML
+export OMARCHY_PATH="$omarchy"
+
+for turn in landscape:1920x1200 portrait:1200x1920; do
+  way=${turn%:*}
+  screen "${turn#*:}" 2
+  run_shell "$tmp/lock/shell.qml"
+  picture "lock-$way"
+  press 2 4 6 9 erase 8
+  picture "lock-$way-typed"
+  press enter
+  wait_for "SUBMIT [2468]" "$tmp/log" "lock $way: touch types, deletes and enters"
+  press abc
+  settle
+  picture "lock-$way-letters"
+  press shift h i space symbols
+  settle
+  press '?' enter
+  wait_for "SUBMIT [Hi ?]" "$tmp/log" "lock $way: letters and marks by touch"
+  # A keyboard plugged in types too.
+  wtype 'abc' && wtype -k BackSpace && wtype 'Z 9' && wtype -k Return
+  wait_for "SUBMIT [abZ 9]" "$tmp/log" "lock $way: a real keyboard"
+  press 123
+  settle
+  pad_way 16 1; button 304; button 315
+  wait_for "SUBMIT [1]" "$tmp/log" "lock $way: D-pad and buttons"
+  pass "lock screen, $way: touch, a real keyboard, and the D-pad and buttons"
+  stop_shell
+done
+
+# Should the pad not load, the field is as it was, and takes a keyboard.
+sed -i "s|file://$tmp/SuiPlayPad.qml|file://$tmp/none.qml|" "$tmp/lock/plugins/lock/LockView.qml" "$tmp/greeter/Splash.qml"
+screen 1200x1920 2
+: >"$tmp/log"
+HOME="$tmp/home" quickshell --path "$tmp/lock/shell.qml" >"$tmp/log" 2>&1 &
+shell=$!
+sleep 3
+wtype 'plain' && wtype -k Return
+wait_for "SUBMIT [plain]" "$tmp/log" "lock screen without the pad"
+stop_shell
+: >"$tmp/greetd.log"
+HOME="$tmp/home" quickshell --path "$tmp/greeter/greeter.qml" >"$tmp/log" 2>&1 &
+shell=$!
+sleep 3
+wtype 'plain' && wtype -k Return
+wait_for "typed plain" "$tmp/greetd.log" "login screen without the pad"
+stop_shell
+pass "should the pad not load, both screens still take a password"
+
+# The boot splash's drive unlock shares Splash.qml, and has no user: no pad.
+cp "$tmp/greeter/Splash.qml" "$tmp/splash-check"
+grep -q 'window.shell.user ?? ""' "$tmp/splash-check" && ! grep -q 'property string user' "$omarchy/default/splash/ui/shell.qml" ||
+  fail "the drive unlock prompt stays as it was"
+pass "the drive unlock prompt stays as it was"

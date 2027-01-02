@@ -20,7 +20,8 @@ A device gets Omarchy itself from Omarchy's own packages, so a change to `bin/`,
 | --- | --- | --- | --- |
 | Fan driver `ayaneo-ec` | Linux, merge commit `47c288728a64` for 7.5 (GPL-2.0-or-later) | Nothing | Omarchy's kernel is 7.5, or carries the SuiPlay0X1 entry |
 | Controller profile | InputPlumber 0.85.0, `50-suiplay_0x1.yaml` (GPL-3.0) | Motion sensor name and mounting directions | InputPlumber has the correction |
-| Three small shell patches: lock screen, panels, notifications | This fork | Added when the package is installed, and only to the exact files of Omarchy 4.6.3 | Omarchy's shell works by touch, or Qt asks for the keyboard again after a wrong password |
+| Two small shell patches: panels, notifications | This fork | Added when the package is installed, and only to the exact files of Omarchy 4.6.3 | Omarchy's shell works by touch |
+| PIN and number pad at the login and lock screen: `SuiPlayPad.qml`, `omarchy-suiplay-pin`, patches to `LockView.qml`, `Splash.qml` and the two PAM files | This fork | The same way. `suiplay/fixtures/` has Omarchy 4.6.3's copies of the four files for the tests | Omarchy has a PIN and a touch pad of its own |
 | Close entries in the menu, a patch to `omarchy-menu.jsonc` | This fork | The same way. `suiplay/fixtures/` has Omarchy 4.6.3's copy of the file for the test | Omarchy has a touch way to close a full screen app |
 | No on-screen keyboard from the menu, a patch to `Menu.qml` | This fork | The same way as the shell patches | Omarchy's menu can be typed in by touch |
 | First start from a phone, `omarchy-suiplay-first-run`, which loads Omarchy's `omarchy-provision-owner` and replaces its questions | This fork | The service gets a drop-in, and only the exact script of Omarchy 4.6.3 is loaded | Omarchy's first start can be done without a keyboard |
@@ -50,9 +51,12 @@ git fetch upstream
 git merge upstream/quattro
 suiplay/test
 suiplay/test-touch
+suiplay/test-pin
+suiplay/test-pin-pam
+suiplay/test-pin-screens
 suiplay/install/test
 ```
 
 Conflicts should only appear in `README.md`, `AGENTS.md`, `actions.lock` and `test.yml`. After a merge, check whether anything in the table above can be dropped.
 
-A merge here does not change a SuiPlay. The device gets Omarchy from Omarchy's own packages, and only `omarchy-suiplay` from this fork. Before the device moves to a new Omarchy release, check that the six patches still fit it, because `omarchy-suiplay-shell` leaves out a patch for a file it does not know. Without the lock screen patch, one wrong password leaves no on-screen keyboard. Without the dim patch, locking switches the panel off again. The first start checks `omarchy-provision-owner` the same way: `SUIPLAY_PROVISION_OWNER=<its copy> suiplay/test-first-run` shows whether the new one still has the places it replaces, and then `OWNER_SHA` is updated.
+A merge here does not change a SuiPlay. The device gets Omarchy from Omarchy's own packages, and only `omarchy-suiplay` from this fork. Before the device moves to a new Omarchy release, check that the nine patches still fit it, because `omarchy-suiplay-shell` leaves out a patch for a file it does not know. Without the login screen patch, nothing can be typed there by touch. Without the dim patch, locking switches the panel off again. The first start checks `omarchy-provision-owner` the same way: `SUIPLAY_PROVISION_OWNER=<its copy> suiplay/test-first-run` shows whether the new one still has the places it replaces, and then `OWNER_SHA` is updated.
