@@ -1,0 +1,159 @@
+#!/bin/bash
+
+# Checks the PIN of the login and lock screen without a SuiPlay0X1 or root: the
+# command with a stand-in for its socket and a password file of its own, and the
+# patches on copies of Omarchy 4.6.3's files. test-pin-pam checks the PAM stacks
+# themselves, and test-pin-screens the two screens.
+
+set -euo pipefail
+
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/../test/shell.d/base-test.sh"
+
+tmp=$(mktemp -d)
+trap 'kill "${server:-}" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+
+package="$ROOT/suiplay/packages/omarchy-suiplay"
+pin="$package/omarchy-suiplay-pin"
+export OMARCHY_SUIPLAY_PIN_STATE="$tmp/state" OMARCHY_SUIPLAY_PIN_SOCKET="$tmp/sock" OMARCHY_SUIPLAY_SHADOW="$tmp/shadow"
+user=$(id -un)
+(($(id -u) >= 1000)) || { echo "skipped: needs a person's account, not root or a system one"; exit 0; }
+printf '%s:%s:20000::::::\n' "$user" "$(openssl passwd -6 'right password')" >"$tmp/shadow"
+
+# What systemd does with Accept=yes: a process per connection, on the socket.
+python3 -I - "$pin" "$tmp/sock" <<'PY' &
+import socket, subprocess, sys
+listener = socket.socket(socket.AF_UNIX)
+listener.bind(sys.argv[2])
+listener.listen()
+while True:
+    connection, _ = listener.accept()
+    subprocess.Popen([sys.argv[1], "serve"], stdin=connection.fileno())
+    connection.close()
+PY
+server=$!
+for ((try = 0; try < 50; try++)); do [[ -S $tmp/sock ]] && break; sleep 0.1; done
+
+# pam check|password TYPED: as pam_exec runs it.
+pam() { printf '%s\0' "$2" | PAM_USER=$user "$pin" "$1"; }
+set_pin() { printf '%s\0%s\0' "$1" "$2" | "$pin" set "$user"; }
+is() { [[ $("$pin" status "$user") == "$1" ]] || fail "$2" "status: $("$pin" status "$user")"; }
+record="$tmp/state/$user"
+
+is none "no PIN at first"
+! pam check 246813 || fail "without a PIN nothing opens"
+pass "without a PIN only the password opens"
+
+for easy in 12345 1234567890123 000000 123456 987654 abcdef "24681 3"; do
+  ! set_pin 'right password' "$easy" 2>/dev/null || fail "the PIN $easy is refused"
+done
+! set_pin 24681357 24681357 2>/dev/null || fail "the password is not taken as the PIN"
+is none "nothing stored for a refused PIN"
+pass "short, easy and unusable PINs are refused"
+
+set_pin 'right password' 246813 || fail "a PIN is set"
+is set "the PIN is on"
+[[ $(stat -c %a "$record") == 600 && $(stat -c %a "$tmp/state") == 700 ]] || fail "only its owner, root, reads the hash"
+! grep -rq 246813 "$tmp/state" || fail "the PIN itself is not stored"
+pam check 246813 || fail "the right PIN opens"
+! pam check 246814 || fail "a wrong PIN opens nothing"
+pam check 246813 || fail "the right PIN opens after a wrong one"
+pass "the right PIN opens and a wrong one does not, and only a hash is stored"
+
+for _ in 1 2 3 4; do ! pam check 111112 || fail "a wrong PIN"; done
+is set "four wrong PINs leave it on"
+! pam check 'a password' || fail "not a PIN"
+is set "what cannot be a PIN is not counted"
+pam check 246813 || fail "a right PIN starts the count again"
+for _ in 1 2 3 4 5; do ! pam check 111112 || fail "a wrong PIN"; done
+is off "five wrong PINs turn it off"
+! pam check 246813 || fail "the right PIN no longer opens"
+pam password 'wrong password' && fail "a wrong password turns nothing back on"
+is off "still off"
+pam password 'right password' || fail "the password is accepted"
+is set "the password turns the PIN back on"
+pam check 246813 || fail "and the PIN opens again"
+pass "five wrong PINs turn the PIN off until the password is typed"
+
+# Guesses side by side cannot share a try.
+for _ in {1..12}; do pam check 111112 & done
+wait $(jobs -p | grep -vx "$server") || true
+[[ $(jq .wrong "$record") == 5 ]] || fail "no more than five tries, however they arrive" "$(<"$record")"
+pam password 'right password'
+pass "guesses made at once are counted one by one"
+
+cp "$record" "$tmp/good"
+for damage in '' 'not json' '{}' '[1]' '{"salt":"00","hash":"00","wrong":0}' '{"salt":1,"hash":2,"wrong":"x"}'; do
+  printf '%s' "$damage" >"$record"
+  is none "a damaged file counts as no PIN: $damage"
+  ! pam check 246813 2>"$tmp/said" || fail "a damaged file opens nothing: $damage"
+  [[ ! -s $tmp/said ]] || fail "a damaged file breaks nothing" "$(<"$tmp/said")"
+done
+rm "$record"
+! pam check 246813 || fail "a missing file opens nothing"
+cp "$tmp/good" "$record"
+pass "a missing or damaged PIN file leaves the password only"
+
+say() { python3 -I -B - "$pin" "$@" <<'PY'
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("pin", sys.argv[1])
+pin = importlib.util.module_from_spec(importlib.util.spec_from_loader("pin", loader))
+loader.exec_module(pin)
+print(pin.ask(*sys.argv[2:]))
+PY
+}
+[[ $(say set "$user" 'guess' 135790) == "That is not your password." ]] || fail "setting a PIN takes the password"
+[[ $(say remove "$user" '' '') == "That is not your password." ]] || fail "removing it takes the password"
+[[ $(say check root 246813) == none ]] || fail "root has no PIN"
+[[ $(say set "$user" 'right password' 135790) == ok ]] && pam check 135790 || fail "the owner changes the PIN"
+[[ $(say remove "$user" 'right password' '') == ok ]] || fail "the owner removes the PIN"
+is none "removed"
+pass "only someone with the password sets or removes a PIN, and never for root"
+
+kill "$server"
+wait "$server" 2>/dev/null || true
+rm -f "$tmp/sock"
+! pam check 246813 || fail "without the service nothing opens"
+pass "without the service the check says no, so PAM goes on to the password"
+
+# ----------------------------------------------------------------- the patches
+
+export OMARCHY_SUIPLAY_SHELL="$tmp/root/shell" OMARCHY_SUIPLAY_SPLASH="$tmp/root/splash" OMARCHY_SUIPLAY_PAM="$tmp/root/pam" \
+  OMARCHY_SUIPLAY_DEFAULTS="$tmp/root/default" OMARCHY_SUIPLAY_BIN="$tmp/root/bin" OMARCHY_SUIPLAY_PATCHES="$package"
+mkdir -p "$tmp/bin"
+printf '#!/bin/bash\n' >"$tmp/bin/omarchy-hw-suiplay"
+chmod +x "$tmp/bin/omarchy-hw-suiplay"
+export PATH="$tmp/bin:$PATH"
+files=(shell/plugins/lock/LockView.qml splash/Splash.qml pam/omarchy-lock-password pam/omarchy-login)
+for file in "${files[@]}"; do
+  install -Dm644 "$ROOT/suiplay/fixtures/${file##*/}" "$tmp/root/$file"
+  install -Dm644 "$ROOT/suiplay/fixtures/${file##*/}" "$tmp/stock/$file"
+done
+"$package/omarchy-suiplay-shell" apply >/dev/null 2>&1
+[[ $("$package/omarchy-suiplay-shell" status | grep -c '^pin.*: patched') == 4 ]] ||
+  fail "the four patches go in" "$("$package/omarchy-suiplay-shell" status)"
+
+# The PIN is on these two screens and nowhere else, and never stands in the way.
+for file in "$tmp"/root/pam/*; do
+  [[ $(grep -c 'omarchy-suiplay-pin check' "$file") == 1 ]] || fail "each screen asks for the PIN once"
+  grep -q '^auth *\[success=done default=ignore\] pam_exec.so expose_authtok quiet /usr/bin/omarchy-suiplay-pin check$' "$file" ||
+    fail "anything but the right PIN goes on to the password" "$(<"$file")"
+  # The lockout stands before it.
+  (($(grep -n 'pam_faillock.so preauth' "$file" | head -1 | cut -d: -f1) < $(grep -n 'omarchy-suiplay-pin check' "$file" | cut -d: -f1))) ||
+    fail "a locked account is locked for the PIN too"
+done
+! grep -rlE 'omarchy-suiplay-pin' "$package"/*.patch | grep -vE '/pin-(lock|login)(-pam)?\.patch$' || fail "no other file gets the PIN"
+# pacman keeps a changed configuration file over a new one, so before
+# omarchy-settings is upgraded only the login screen's PAM file goes back.
+hook="$package/omarchy-suiplay-login-pam.hook"
+grep -qx 'When = PreTransaction' "$hook" && grep -qx 'Target = omarchy-settings' "$hook" &&
+  grep -qx 'Exec = /usr/bin/omarchy-suiplay-shell remove pin-login-pam' "$hook" || fail "the hook before an upgrade"
+"$package/omarchy-suiplay-shell" remove pin-login-pam >/dev/null
+cmp -s "$tmp/stock/pam/omarchy-login" "$tmp/root/pam/omarchy-login" || fail "the login screen's PAM file is stock again"
+[[ $("$package/omarchy-suiplay-shell" status | grep -c '^pin.*: patched') == 3 ]] || fail "the other three patches stay"
+"$package/omarchy-suiplay-shell" apply >/dev/null 2>&1
+[[ $("$package/omarchy-suiplay-shell" status | grep -c '^pin.*: patched') == 4 ]] || fail "and it is patched again after"
+pass "before an omarchy-settings upgrade the login screen's PAM file goes back to stock"
+
+"$package/omarchy-suiplay-shell" remove >/dev/null
+for file in "${files[@]}"; do cmp -s "$tmp/stock/$file" "$tmp/root/$file" || fail "remove brings back $file"; done
+pass "the patches add the PIN to the login and lock screen only, and come out clean"

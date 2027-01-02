@@ -22,6 +22,7 @@ from urllib.parse import parse_qs
 
 MAX_BODY = 4096
 USERNAME = re.compile(r"[a-z_][a-z0-9_-]{0,31}")
+PIN = re.compile(r"[0-9]{6,12}")
 TIMEZONE = re.compile(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}")
 
 
@@ -58,13 +59,21 @@ def check_account(form, choices):
     # The full name is kept in /etc/passwd, where : and , separate fields.
     if len(full_name) > 80 or not clean(full_name) or ":" in full_name or "," in full_name:
         return None, "The name is too long, or has a : or a comma in it."
-    if not (4 <= len(password) <= 128 and clean(password)):
-        return None, "The password or PIN needs at least 4 characters."
+    # The password can install and change everything, so it is not a PIN.
+    if not (8 <= len(password) <= 128 and clean(password)) or password.isdigit():
+        return None, "The password needs at least 8 characters, not only digits."
     if password != form.get("again", ""):
         return None, "The two passwords were not the same."
+    pin = form.get("pin", "")
+    if not PIN.fullmatch(pin):
+        return None, "A PIN has 6 to 12 digits."
+    if len(set(pin)) == 1 or pin in "01234567890123" or pin in "98765432109876":
+        return None, "That PIN is too easy to guess."
+    if pin != form.get("pin_again", ""):
+        return None, "The two PINs were not the same."
     if not TIMEZONE.fullmatch(timezone):
         return None, "The time zone looks like Europe/London."
-    return {"username": username, "full_name": full_name, "password": password, "timezone": timezone}, None
+    return {"username": username, "full_name": full_name, "password": password, "pin": pin, "timezone": timezone}, None
 
 
 def field(label, name, value="", kind="text", extra=""):
@@ -93,8 +102,10 @@ def account_form(choices, form):
         (
             field("Username", "username", form.get("username", choices.get("username", ""))),
             field("Your name", "full_name", form.get("full_name", choices.get("full_name", ""))),
-            field("Password or PIN for this device", "password", kind="password"),
+            field("Password, to install and change things", "password", kind="password"),
             field("The same again", "again", kind="password"),
+            field("PIN, to unlock the screen", "pin", kind="password", extra='inputmode="numeric"'),
+            field("The same PIN again", "pin_again", kind="password", extra='inputmode="numeric"'),
             field("Time zone", "timezone", form.get("timezone", ""), extra='id="tz"'),
             "<button>Create my account</button>",
         )

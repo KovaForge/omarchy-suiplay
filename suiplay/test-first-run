@@ -70,16 +70,21 @@ pass "the device can be set up without GitHub or Wi-Fi"
 serve account '{"token":"'$token'","error":"","username":"owner","full_name":"A \"B\""}'
 curl -s "$url" >"$tmp/body"
 grep -q 'value="owner"' "$tmp/body" && grep -q 'value="A &quot;B&quot;"' "$tmp/body" || fail "GitHub's names are filled in"
-good=(username=owner full_name=Owner password=1234 again=1234 timezone=Europe/London)
+good=(username=owner full_name=Owner 'password=long pass' 'again=long pass' pin=246813 pin_again=246813 timezone=Europe/London)
 expect "a capital letter" "$(status "$url" "${good[@]/username=*/username=Owner}")" 422
 expect "a colon in the name" "$(status "$url" "${good[@]/full_name=*/full_name=a:b}")" 422
-expect "a second line in the password" "$(status "$url" "${good[@]/#password=*/password=1234$'\n'root:x}")" 422
-expect "passwords that differ" "$(status "$url" "${good[@]/again=*/again=4321}")" 422
-expect "a short PIN" "$(status "$url" username=owner password=123 again=123)" 422
+expect "a second line in the password" "$(status "$url" "${good[@]/#password=*/password=long pass$'\n'root:x}")" 422
+expect "passwords that differ" "$(status "$url" "${good[@]/#again=*/again=other pass}")" 422
+expect "a short password" "$(status "$url" username=owner password=abc1234 again=abc1234 pin=246813 pin_again=246813)" 422
+expect "a password of digits only" "$(status "$url" username=owner password=12345678 again=12345678 pin=246813 pin_again=246813)" 422
+expect "no PIN" "$(status "$url" "${good[@]/#pin*=*/x=1}")" 422
+expect "a short PIN" "$(status "$url" "${good[@]/#pin*=*/x=1}" pin=24681 pin_again=24681)" 422
+expect "an easy PIN" "$(status "$url" "${good[@]/#pin*=*/x=1}" pin=123456 pin_again=123456)" 422
+expect "PINs that differ" "$(status "$url" "${good[@]/#pin_again=*/pin_again=135790}")" 422
 expect "a path as time zone" "$(status "$url" "${good[@]/timezone=*/timezone=..\/..\/etc\/passwd}")" 422
 expect "good answers" "$(status "$url" "${good[@]}")" 200
 wait "$server"
-[[ $(tr '\0' '|' <"$tmp/answers") == "username=owner|full_name=Owner|password=1234|timezone=Europe/London|" ]] ||
+[[ $(tr '\0' '|' <"$tmp/answers") == "username=owner|full_name=Owner|password=long pass|pin=246813|timezone=Europe/London|" ]] ||
   fail "the account answers" "$(tr '\0' '|' <"$tmp/answers")"
 pass "the account page checks the name, the password and the time zone"
 
@@ -131,6 +136,8 @@ stub runuser 'shift 3; exec "$@"'
 stub usermod 'echo "$*" >>"$T/usermod"'
 stub getent 'echo "owner:x:1000:1000::$T/home:/bin/bash"'
 stub omarchy-suiplay-setup 'echo "$*" >>"$T/screen-setup"'
+stub omarchy-suiplay-pin '[[ ! -e $T/pin-fails ]] || exit 1
+echo "$*" >"$T/pin-args"; cat >"$T/pin-input"'
 # The sign-in gets a clean environment, so its stand-in has the path written in.
 stub omarchy-suiplay-config '[[ ! -e '"$tmp"'/github-fails ]] || exit 1
 mkdir -p "$HOME/.local/state/omarchy-suiplay"
@@ -186,7 +193,7 @@ export PATH="$tmp/bin:$PATH"
 # start ANSWERS...: one argument for each time the phone is asked.
 start() {
   local n=0 answers
-  rm -rf "$tmp"/{phone,asked,shown,account,nmcli,ufw,usermod,screen-setup,finalized,hotspot-seen} "$tmp"/{home,nm,run}
+  rm -rf "$tmp"/{pin-args,pin-input,phone,asked,shown,account,nmcli,ufw,usermod,screen-setup,finalized,hotspot-seen} "$tmp"/{home,nm,run}
   mkdir "$tmp"/{home,nm,run}
   mkdir -p "$tmp/phone"
   for answers in "$@"; do printf '%s\n' "$answers" >"$tmp/phone/$((++n))"; done
@@ -195,7 +202,7 @@ start() {
 account_is() {
   [[ $(paste -sd '|' "$tmp/account") == "$1" ]] || fail "$2" "$(<"$tmp/account")"$'\n'"$(<"$tmp/out")"
 }
-owner_answers=$'username=octo-cat\nfull_name=Octo Cat\npassword=12 34\ntimezone=Europe/London'
+owner_answers=$'username=octo-cat\nfull_name=Octo Cat\npassword=12 34\npin=246813\ntimezone=Europe/London'
 
 rm -f "$tmp/online"
 start $'github=yes\nssid=Home\nwifi_password=wrongpass\nhidden=no' $'github=yes\nssid=New:One\nwifi_password=rightpass\nhidden=no' "$owner_answers"
@@ -219,7 +226,9 @@ grep -qx -- '--user' "$tmp/screen-setup" || fail "the screen rule for the new ac
 state="$tmp/home/.local/state/omarchy-suiplay"
 [[ $(stat -c %a "$state/github.json") == 600 && -e $state/offer-settings ]] || fail "the sign-in moves to the owner"
 [[ ! -e $tmp/run/work/github ]] || fail "no copy of the sign-in stays behind"
-grep -rqE '12 34|rightpass' "$tmp/run" "$tmp/out" && fail "a password was printed or left in a file"
+grep -rqE '12 34|rightpass|246813' "$tmp/run" "$tmp/out" && fail "a password was printed or left in a file"
+[[ $(<"$tmp/pin-args") == "set octo-cat" && $(tr '\0' '|' <"$tmp/pin-input") == "12 34|246813|" ]] ||
+  fail "the PIN goes to the PIN command, over a pipe" "$(cat "$tmp/pin-args")"
 pass "Wi-Fi, GitHub and the account come from the phone, and the sign-in ends up with the owner"
 
 rm -f "$tmp/online"
@@ -233,6 +242,14 @@ rm -f "$tmp/online"
 start $'github=no\nssid=Unseen\nwifi_password=rightpass\nhidden=yes' $'username=me\nfull_name=\npassword=1234\ntimezone=UTC'
 grep -qx 'hidden=true' "$tmp/nm/wifi.nmconnection" || fail "a typed name is saved as hidden"
 pass "only a network name typed by hand is saved as hidden"
+
+rm -f "$tmp/online"
+touch "$tmp/pin-fails"
+start $'github=no' "$owner_answers"
+account_is "octo-cat|12 34|Octo Cat|Europe/London|suiplay" "the account, when the PIN cannot be saved"
+grep -q 'The PIN was not saved' "$tmp/out" && [[ -e $tmp/finalized ]] || fail "a PIN that cannot be saved does not stop the setup" "$(<"$tmp/out")"
+rm "$tmp/pin-fails"
+pass "a PIN that cannot be saved leaves a working account"
 
 echo handheld >"$tmp/hostname"
 touch "$tmp/online" "$tmp/known-network"

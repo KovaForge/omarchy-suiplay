@@ -1,0 +1,12 @@
+[Unit]
+Description=PIN of the login and lock screen (SuiPlay0X1)
+
+[Socket]
+ListenStream=/run/omarchy-suiplay-pin.sock
+# Any account may ask. The service looks at who asks.
+SocketMode=0666
+Accept=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

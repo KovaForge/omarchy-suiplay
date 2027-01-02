@@ -62,3 +62,13 @@ window 1
 layer none
 [[ $(typed one) == "Down" ]] || fail "a maximized window gets arrows"
 pass "a maximized window gets arrows"
+
+# For the number pad of the login and lock screen: words instead of keys, also
+# over a full screen app, which the lock screen covers.
+pad() {
+  : >"$tmp/typed"
+  { tap 16 -1; tap 17 1; event 1 304 1; event 1 304 0; event 1 305 1; event 1 307 1; event 1 315 1; event 1 316 1; } |
+    OMARCHY_SUIPLAY_PAD=/dev/stdin "$dpad" --pad | paste -sd' '
+}
+[[ $(pad) == "left down a b x start" && ! -s $tmp/typed ]] || fail "the pad hears the D-pad and buttons, and nothing is typed" "$(pad)"
+pass "the pad hears the D-pad and buttons, and nothing is typed"

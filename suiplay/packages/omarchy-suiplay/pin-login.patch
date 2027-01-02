@@ -1,0 +1,82 @@
+--- a/default/splash/ui/Splash.qml
++++ b/default/splash/ui/Splash.qml
+@@ -69,8 +69,10 @@
+   Logo {
+     id: logo
+     anchors.centerIn: parent
++    anchors.horizontalCenterOffset: suiplayPad.item?.shiftX ?? 0
++    anchors.verticalCenterOffset: suiplayPad.item?.shiftY ?? 0
+     // Narrower than the logo on a portrait screen at scale 2.
+-    width: Math.min(810, parent.width - 80)
++    width: Math.min(810, suiplayPad.item?.room ?? parent.width - 80)
+     height: width * 19 / 81
+     color: window.colors.accent
+   }
+@@ -84,7 +86,7 @@
+     }
+     width: 286
+     height: 48
+-    x: (parent.width - width) / 2
++    x: logo.x + (logo.width - width) / 2
+     y: logo.y + logo.height + 40
+ 
+     readonly property color color: window.password.failed ? window.colors.error : window.colors.foreground
+@@ -172,7 +174,8 @@
+     anchors.margins: 32
+     width: toggle.width
+     height: toggle.height
+-    visible: field.visible && window.layouts.count > 1
++    // The pad's keys type the same in every layout.
++    visible: field.visible && window.layouts.count > 1 && !suiplayPad.item
+ 
+     property color tint: window.colors.foreground
+ 
+@@ -227,7 +230,7 @@
+     visible: window.shell.phase === "progress"
+     width: 300
+     height: 10
+-    x: (parent.width - width) / 2
++    x: logo.x + (logo.width - width) / 2
+     y: field.y + (field.height - height) / 2
+     color: Qt.tint(window.colors.background, Qt.alpha(window.colors.foreground, 0.1))
+ 
+@@ -238,6 +241,39 @@
+     }
+   }
+ 
++  // The number pad and full keyboard of the SuiPlay, at the login screen: the
++  // boot splash has no user. Should it not load, the screen is as it was.
++  Loader {
++    id: suiplayPad
++    anchors.fill: parent
++    visible: field.visible
++    source: (window.shell.user ?? "") !== "" ? "file:///usr/share/omarchy-suiplay/qml/SuiPlayPad.qml" : ""
++    onLoaded: {
++      item.user = window.shell.user
++      item.busy = Qt.binding(() => !window.password.editable)
++      item.length = Qt.binding(() => window.password.text.length)
++      // This screen has no words of its own for a wrong try.
++      item.failed = Qt.binding(() => window.password.failed)
++      item.foreground = Qt.binding(() => window.colors.foreground)
++      item.background = Qt.binding(() => window.colors.background)
++      item.accent = Qt.binding(() => window.colors.accent)
++    }
++  }
++
++  Connections {
++    target: suiplayPad.item
++    function onTyped(text) { window.password.append(text) }
++    function onErase() { window.password.removeLast() }
++    function onSubmit() { window.shell.submit() }
++  }
++
++  Connections {
++    target: window.password
++    function onFailedChanged() {
++      if (window.password.failed && suiplayPad.item) suiplayPad.item.tries++
++    }
++  }
++
+   // A boot hook's message, under the field or the bar.
+   Text {
+     x: (parent.width - width) / 2

@@ -1,0 +1,292 @@
+#!/usr/bin/python3 -I
+# omarchy:summary=Set the PIN of the login and lock screen on a SuiPlay0X1
+# omarchy:args=[setup|status]
+# omarchy:examples=omarchy suiplay pin
+
+# A PIN opens the login screen and the lock screen, and nothing else: sudo, polkit
+# and SSH take the account password only. What is stored is a salted scrypt hash
+# that only root can read. The screens reach it through PAM (pam_exec), which
+# asks the root side over a socket. After MAX_WRONG wrong PINs in a row the PIN
+# is off until the account password has been typed once.
+#
+#   setup            set, change or remove your PIN
+#   status [USER]    set, off (too many wrong tries) or none
+#   set USER         as root: the password and the PIN, NUL ended, on stdin
+#   check|password   for pam_exec: PAM_USER, and what was typed on stdin
+#   serve            the root side, on the socket given as stdin
+
+import ctypes
+import fcntl
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import pwd
+import re
+import socket
+import struct
+import sys
+import time
+
+# The paths can be moved for the tests, which run without root.
+STATE = os.environ.get("OMARCHY_SUIPLAY_PIN_STATE", "/var/lib/omarchy-suiplay/pin")
+SOCKET = os.environ.get("OMARCHY_SUIPLAY_PIN_SOCKET", "/run/omarchy-suiplay-pin.sock")
+SHADOW = os.environ.get("OMARCHY_SUIPLAY_SHADOW", "/etc/shadow")
+PIN = re.compile(r"[0-9]{6,12}")
+MAX_WRONG = 5
+SCRYPT = {"n": 2**15, "r": 8, "p": 1, "maxmem": 2**26, "dklen": 32}
+
+
+def scrypt(pin, salt):
+    return hashlib.scrypt(pin.encode(), salt=salt, **SCRYPT)
+
+
+def path_of(user):
+    return os.path.join(STATE, user)
+
+
+def load(user):
+    """The stored PIN, or None when there is none or the file is damaged."""
+    try:
+        with open(path_of(user), encoding="ascii") as file:
+            data = json.load(file)
+        salt, digest, wrong = bytes.fromhex(data["salt"]), bytes.fromhex(data["hash"]), data["wrong"]
+        if len(salt) != 16 or len(digest) != 32 or type(wrong) is not int:
+            return None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return {"salt": salt, "hash": digest, "wrong": wrong}
+
+
+def save(user, record):
+    new = path_of(user) + ".new"
+    with os.fdopen(os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="ascii") as file:
+        json.dump({"salt": record["salt"].hex(), "hash": record["hash"].hex(), "wrong": record["wrong"]}, file)
+        file.flush()
+        os.fsync(file.fileno())
+    os.replace(new, path_of(user))
+    # The folder too, or a power cut can bring the old count of tries back.
+    folder = os.open(STATE, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+def locked():
+    """One change at a time, so that guesses side by side cannot share a try."""
+    os.makedirs(STATE, mode=0o700, exist_ok=True)
+    lock = open(os.path.join(STATE, ".lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
+    return lock
+
+
+def password_matches(user, password):
+    try:
+        with open(SHADOW, encoding="utf-8") as shadow:
+            stored = next(line.split(":")[1] for line in shadow if line.split(":")[0] == user)
+    except (OSError, StopIteration, IndexError):
+        return False
+    if not stored.startswith("$") or not password:
+        return False
+    try:
+        libcrypt = ctypes.CDLL("libcrypt.so.2")
+    except OSError:  # the name elsewhere, as where the tests run
+        libcrypt = ctypes.CDLL("libcrypt.so.1")
+    libcrypt.crypt.restype = ctypes.c_char_p
+    made = libcrypt.crypt(password.encode(), stored.encode())
+    return made is not None and hmac.compare_digest(made, stored.encode())
+
+
+def state_of(user):
+    record = load(user)
+    if record is None:
+        return "none"
+    return "off" if record["wrong"] >= MAX_WRONG else "set"
+
+
+def check(user, typed):
+    with locked():
+        record = load(user)
+        if record is None:
+            return "none"
+        if record["wrong"] >= MAX_WRONG:
+            return "off"
+        if not PIN.fullmatch(typed):
+            return "no"
+        # Counted before it is looked at: cutting the power gives no free try.
+        record["wrong"] += 1
+        save(user, record)
+        if not hmac.compare_digest(scrypt(typed, record["salt"]), record["hash"]):
+            return "off" if record["wrong"] >= MAX_WRONG else "no"
+        record["wrong"] = 0
+        save(user, record)
+        return "ok"
+
+
+def password_typed(user, password):
+    """The account password turns a PIN that is off back on."""
+    with locked():
+        record = load(user)
+        if record is None or not record["wrong"] or not password_matches(user, password):
+            return "no"
+        record["wrong"] = 0
+        save(user, record)
+        return "ok"
+
+
+def set_pin(user, password, pin):
+    if not PIN.fullmatch(pin):
+        return "A PIN has 6 to 12 digits."
+    if len(set(pin)) == 1 or pin in "01234567890123" or pin in "98765432109876":
+        return "That PIN is too easy to guess."
+    if pin == password:
+        return "The PIN must not be the password."
+    salt = os.urandom(16)
+    with locked():
+        save(user, {"salt": salt, "hash": scrypt(pin, salt), "wrong": 0})
+    return "ok"
+
+
+def remove_pin(user):
+    with locked():
+        try:
+            os.remove(path_of(user))
+        except FileNotFoundError:
+            pass
+    return "ok"
+
+
+def person(user):
+    """A person's account: never root or a system one."""
+    try:
+        entry = pwd.getpwnam(user)
+    except (KeyError, ValueError):
+        return None
+    return entry if 1000 <= entry.pw_uid < 60000 else None
+
+
+def answer(peer, request):
+    """What the root side says to the account with number peer."""
+    try:
+        operation, user, *rest = request.decode().split("\0")[:-1]
+    except (ValueError, UnicodeError):
+        return "bad"
+    entry = person(user)
+    if entry is None:
+        return "none"
+    if operation == "status":
+        # The login screen asks too, to say when the PIN is off.
+        try:
+            greeter = pwd.getpwnam("greeter").pw_uid
+        except KeyError:
+            greeter = None
+        return state_of(user) if peer in (0, entry.pw_uid, greeter) else "bad"
+    if peer not in (0, entry.pw_uid):
+        return "bad"
+    if operation == "check" and len(rest) == 1:
+        return check(user, rest[0])
+    if operation == "password" and len(rest) == 1:
+        return password_typed(user, rest[0])
+    if operation in ("set", "remove") and len(rest) == 2:
+        password, pin = rest
+        # Someone at an unlocked device must not choose the way in.
+        if peer != 0 and not password_matches(user, password):
+            time.sleep(2)
+            return "That is not your password."
+        return set_pin(user, password, pin) if operation == "set" else remove_pin(user)
+    return "bad"
+
+
+def serve():
+    connection = socket.socket(fileno=os.dup(0))
+    connection.settimeout(10)
+    _, peer, _ = struct.unpack("3i", connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+    request = b""
+    while len(request) <= 4096:
+        data = connection.recv(4096)
+        if not data:
+            break
+        request += data
+    connection.sendall((answer(peer, request) if len(request) <= 4096 else "bad").encode())
+
+
+def ask(*fields):
+    """Asks the root side. None when it cannot be reached."""
+    try:
+        with socket.socket(socket.AF_UNIX) as connection:
+            connection.settimeout(8)
+            connection.connect(SOCKET)
+            connection.sendall("".join(field + "\0" for field in fields).encode())
+            connection.shutdown(socket.SHUT_WR)
+            reply = b""
+            while data := connection.recv(4096):
+                reply += data
+            return reply.decode()
+    except (OSError, UnicodeError):
+        return None
+
+
+def from_pam(operation):
+    user = os.environ.get("PAM_USER", "")
+    typed = sys.stdin.buffer.read(1024).split(b"\0")[0].decode(errors="replace")
+    # A password that cannot be a PIN is not looked up.
+    if operation == "check" and not PIN.fullmatch(typed):
+        return 1
+    return 0 if ask(operation, user, typed) == "ok" else 1
+
+
+def setup():
+    user = pwd.getpwuid(os.getuid()).pw_name
+    state = ask("status", user)
+    if state is None:
+        print("The PIN service does not answer. Restart the device and try again.")
+        return 1
+    print("A PIN opens the login screen and the lock screen. Installing things and")
+    print("signing in from another computer still need your password.\n")
+    print({"set": "A PIN is set.", "off": "Your PIN is off after too many wrong tries."}.get(state, "No PIN is set."))
+    password = getpass.getpass("Your password: ")
+    pin = getpass.getpass("New PIN, 6 to 12 digits (empty to remove it): ")
+    if pin and pin != getpass.getpass("The same PIN again: "):
+        print("The two PINs were not the same. Nothing was changed.")
+        return 1
+    said = ask("set" if pin else "remove", user, password, pin)
+    if said != "ok":
+        print(f"{said or 'The PIN service does not answer.'} Nothing was changed.")
+        return 1
+    print("Your PIN is set." if pin else "The PIN is removed.")
+    if pin and os.path.exists(os.path.expanduser("~/.local/share/keyrings/login.keyring")):
+        print("\nSaved passwords stay locked after signing in with the PIN: the first app")
+        print("that needs them asks for your password.")
+    return 0
+
+
+def main(arguments):
+    match arguments:
+        case ["serve"]:
+            serve()
+        case ["check" | "password" as operation]:
+            return from_pam(operation)
+        case ["status", *user] if len(user) <= 1:
+            print(ask("status", user[0] if user else getpass.getuser()) or "none")
+        case ["set", user] if os.geteuid() == 0 or "OMARCHY_SUIPLAY_PIN_STATE" in os.environ:
+            password, pin, *_ = sys.stdin.buffer.read(1024).decode().split("\0")
+            said = set_pin(user, password, pin) if person(user) else "No such account."
+            if said != "ok":
+                print(said, file=sys.stderr)
+                return 1
+        case ["setup"] | []:
+            return setup()
+        case ["app"]:
+            # Started from its icon: the window stays open for the result.
+            setup()
+            input("\nPress Enter to close this window.")
+        case _:
+            print("Usage: omarchy-suiplay-pin [setup|status]", file=sys.stderr)
+            return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
