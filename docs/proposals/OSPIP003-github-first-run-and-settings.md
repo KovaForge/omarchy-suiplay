@@ -86,7 +86,7 @@ The registration form also has a permission to create repositories. It would sav
 3. ~~`omarchy-suiplay-config`.~~ Built and tested without the device. Next: use it on the device with a real account.
 4. ~~The setup screens, together with the phone page of OSPIP001 wave 14.~~ Built and tested without the device: [below](#the-first-run-screens).
 5. Security review: sign-in, stored access, the restore step, what is uploaded, and the phone page.
-6. An installer that leaves the account to the first start. `suiplay/install` still makes it.
+6. ~~An installer that leaves the account to the first start.~~ `suiplay/install/build-image` does, unless `FIRST_RUN=no`. Not started on the device yet.
 7. The first start on a device: the hotspot, the screen in kmscon, and one real sign-in.
 
 ## The first-run screens

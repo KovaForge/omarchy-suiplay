@@ -35,6 +35,7 @@ PAGE_ID=61998
 GITHUB_ID=61999
 # In memory: the sign-in until the account exists.
 WORK=/run/omarchy-suiplay-first-run
+HOSTNAME_FILE=/etc/hostname
 # Omarchy's questions were chosen. Its setup starts again after a new keyboard
 # layout or a failure, and then must not go back to the phone.
 BY_KEYBOARD=$WORK.keyboard
@@ -284,7 +285,15 @@ language_form() { language=en; }
 keyboard_form() { keyboard=us; }
 confirm_form() { return 0; }
 user_form() {
-  WLAN=$(wlan) || WLAN=""
+  # A device that has only just started may not have its Wi-Fi yet, and a
+  # network it already knows may still be connecting.
+  local try
+  for ((try = 0; try < 30; try++)); do
+    WLAN=$(wlan) || WLAN=""
+    [[ -z $WLAN ]] || break
+    sleep 1
+  done
+  nm-online -s -q -t 30 >/dev/null 2>&1 || true
   if [[ -z $WLAN ]] || ! command -v dnsmasq >/dev/null; then
     echo "No hotspot can be started, so the questions come here."
     sleep 3
@@ -302,7 +311,10 @@ user_form() {
   connect || by_keyboard
   account || by_keyboard
   trap - INT
-  omarchy_generate_hostname
+  # A name the installer gave the device stays. "omarchy" is its placeholder.
+  hostname=""
+  [[ ! -r $HOSTNAME_FILE ]] || read -r hostname <"$HOSTNAME_FILE" || true
+  [[ -n $hostname && $hostname != "omarchy" ]] || omarchy_generate_hostname
 }
 
 # The device has no keyboard, and a login screen would be the end of the road:

@@ -20,7 +20,7 @@ nano ~/suiplay-settings
 suiplay/install/build-image ~/suiplay-settings ~/suiplay-build
 ```
 
-It asks for a new password for your account on the device. The first build downloads about 3GB, and later ones take about 3 minutes.
+The system it builds has no account. The device asks for one at its first start, on your phone (step 5). To have the build make the account instead, set `FIRST_RUN=no` and `USER_NAME` in the settings. The first build downloads about 3GB, and later ones take about 3 minutes.
 
 `~/suiplay-build` holds your Wi-Fi password. Keep it private.
 
@@ -56,11 +56,13 @@ Now restart the device once. **GameOS should open as always.** If it does not, s
 suiplay/install/start-once player@192.0.2.10
 ```
 
-Then restart the device from GameOS's own menu. Omarchy opens, that one time. Its first start takes a few minutes, because it sets itself up for the device. Every start after that should open GameOS again (the first try on the device has to prove it), so run this line each time you want Omarchy.
+Then restart the device from GameOS's own menu, and have your phone at hand. Omarchy opens, that one time.
+
+**A system without an account** shows two codes after it has set itself up: one joins the device's hotspot, the other opens its page. Give the Wi-Fi if it asks, sign in with GitHub or go on without, then choose the username and the password or PIN. The desktop follows. Have the USB keyboard near: if no hotspot can be started, Omarchy's own questions come on the screen instead, and Ctrl+C brings them too. If you switch the device off before the account exists, the next Omarchy start asks again. Its first start takes a few minutes, because it sets itself up for the device. Every start after that should open GameOS again (the first try on the device has to prove it), so run this line each time you want Omarchy.
 
 Changed your mind before restarting? Add ` --cancel`.
 
-To reach Omarchy over SSH while it runs:
+To reach Omarchy over SSH while it runs, once the account exists (`player` is the username you chose):
 
 ```bash
 ssh -o HostKeyAlias=omarchy-suiplay -o UserKnownHostsFile=~/suiplay-build/known_hosts player@192.0.2.10
