@@ -28,6 +28,7 @@ jobs:
       - run: suiplay/test-touch
       - run: suiplay/test-dpad
       - run: suiplay/test-config
+      - run: suiplay/test-first-run
 
   disk-image:
     runs-on: ubuntu-26.04

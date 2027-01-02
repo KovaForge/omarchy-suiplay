@@ -1,6 +1,6 @@
 # OSPIP003: GitHub-first setup and a private settings repository
 
-Status: 31 December 2026. The GitHub App exists and `omarchy suiplay config` is built and tested without the device. Not used with a real account yet, and the first-run screens are not built. Reviewed for security on 31 December 2026 for the owner's own device. Before anyone else uses it, it needs a second review and the limit on app managers below.
+Status: 2 January 2027. The GitHub App exists, and `omarchy suiplay config` and the first-run screens are built and tested without the device. Neither has been used on the device with a real account. Reviewed for security on 31 December 2026 for the owner's own device. Before anyone else uses it, it needs a second review and the limit on app managers below.
 Depends on: OSPIP001, a working Omarchy on the device (wave 14)
 
 ## Summary
@@ -84,8 +84,33 @@ The registration form also has a permission to create repositories. It would sav
 1. ~~The owner registers the GitHub App.~~ Done.
 2. ~~A public template repository.~~ Not needed: the first save writes the explanation.
 3. ~~`omarchy-suiplay-config`.~~ Built and tested without the device. Next: use it on the device with a real account.
-4. The setup screens, together with the phone page of OSPIP001 wave 14.
-5. Security review: sign-in, stored access, the restore step, and what is uploaded.
+4. ~~The setup screens, together with the phone page of OSPIP001 wave 14.~~ Built and tested without the device: [below](#the-first-run-screens).
+5. Security review: sign-in, stored access, the restore step, what is uploaded, and the phone page.
+6. An installer that leaves the account to the first start. `suiplay/install` still makes it.
+7. The first start on a device: the hotspot, the screen in kmscon, and one real sign-in.
+
+## The first-run screens
+
+`omarchy-suiplay-first-run` runs instead of `omarchy-provision-owner`, through a drop-in for its service. It loads Omarchy's script and answers that script's questions, so the account is made by Omarchy's own steps. This works only with the script of Omarchy 4.6.3, by its checksum. With any other, Omarchy's setup runs unchanged.
+
+1. The device starts a hotspot and shows a code to join it and a code for the page. The page asks for the Wi-Fi network, when the device is not online, and offers "Sign in with GitHub" or "Continue without GitHub". Both are on this page, because the screen cannot be touched.
+2. The hotspot stops and the device joins. The screen shows GitHub's code, and the phone approves it over its own connection.
+3. The hotspot starts again, and the phone gives the username, name, password or PIN and time zone. So the password never crosses the home network, and no step needs the device's one radio as hotspot and client at once.
+4. Omarchy makes the account. The sign-in moves to it, and the first desktop opens `omarchy suiplay config`, which makes or restores the settings after a yes.
+
+What differs from [What the owner sees](#what-the-owner-sees): the settings step comes after the password, on the desktop, where the changes can be read and refused. There is no on-screen keyboard fallback: the setup screen is a console, and a USB keyboard with Ctrl+C gives Omarchy's own questions. SSH keys and the picture are not taken from GitHub.
+
+The owner stays signed in at every start, as the installer sets it up, because a login screen cannot be typed into without a keyboard. The drive is not encrypted.
+
+What protects the page:
+
+- It is reachable on the hotspot only. The hotspot uses WPA2 with a new random password each time, and the address holds a new random part. Both are on the device's screen only.
+- It runs without root, as an account of its own. Each form takes one answer and the server ends.
+- Passwords go through pipes, are not logged, and are refused with line breaks or other control characters.
+- The sign-in runs as another account without root, and stays in memory until it moves to the owner.
+- Two firewall rules open on the Wi-Fi interface for the hotspot, and are removed with it.
+
+The page itself is plain HTTP inside the hotspot's encryption. Anyone who can see the screen can join and answer first.
 
 ## Done when
 

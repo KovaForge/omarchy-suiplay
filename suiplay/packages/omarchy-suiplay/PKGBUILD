@@ -1,13 +1,13 @@
 pkgname=omarchy-suiplay
 pkgver=0.1.0
-pkgrel=11
+pkgrel=12
 pkgdesc='Screen, touch and controller support for the SuiPlay0X1 handheld on Omarchy'
 arch=('any')
 url='https://github.com/KovaForge/omarchy-suiplay'
 # The commands and patches are MIT. The controller profile comes from
 # InputPlumber, and the keyboard layout from squeekboard.
 license=('MIT' 'GPL-3.0-or-later')
-depends=('omarchy' 'inputplumber' 'patch' 'brightnessctl' 'python' 'wtype' 'squeekboard' 'curl' 'git' 'jq' 'qrencode')
+depends=('omarchy' 'inputplumber' 'patch' 'brightnessctl' 'python' 'wtype' 'squeekboard' 'curl' 'git' 'jq' 'qrencode' 'networkmanager' 'dnsmasq' 'ufw')
 install=omarchy-suiplay.install
 optdepends=('ayaneo-ec-dkms: fan speed readings')
 source=('omarchy-hw-suiplay'
@@ -18,6 +18,10 @@ source=('omarchy-hw-suiplay'
         'omarchy-suiplay-dim'
         'omarchy-suiplay-dpad'
         'omarchy-suiplay-dpad.service'
+        'omarchy-suiplay-first-run'
+        'omarchy-suiplay-first-run.conf'
+        'omarchy-suiplay-page'
+        'omarchy-suiplay-settings.service'
         'omarchy-suiplay-fcitx5.conf'
         'omarchy-suiplay-keyboard.service'
         'omarchy-suiplay-setup'
@@ -35,10 +39,10 @@ source=('omarchy-hw-suiplay'
         '24-omarchy-suiplay.yaml'
         'omarchy-suiplay-buttons.yaml'
         'LICENSE')
-sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
+sha256sums=('SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP' 'SKIP')
 
 package() {
-  install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-config omarchy-suiplay-setup omarchy-suiplay-default omarchy-suiplay-dim omarchy-suiplay-dpad omarchy-suiplay-shell
+  install -Dm755 -t "$pkgdir/usr/bin" omarchy-hw-suiplay omarchy-suiplay-config omarchy-suiplay-setup omarchy-suiplay-default omarchy-suiplay-dim omarchy-suiplay-dpad omarchy-suiplay-shell omarchy-suiplay-first-run omarchy-suiplay-page
   install -Dm644 -t "$pkgdir/usr/share/applications" omarchy-suiplay-config.desktop
   install -Dm644 -t "$pkgdir/usr/lib/systemd/system" omarchy-suiplay-default.service
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" omarchy-suiplay-keyboard.service
@@ -46,6 +50,10 @@ package() {
   ln -s ../omarchy-suiplay-keyboard.service -t "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
   install -Dm644 -t "$pkgdir/usr/lib/systemd/user" omarchy-suiplay-dpad.service
   ln -s ../omarchy-suiplay-dpad.service -t "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
+  # Only on a machine with no owner yet does Omarchy start the service this changes.
+  install -Dm644 omarchy-suiplay-first-run.conf "$pkgdir/usr/lib/systemd/system/omarchy-provision-owner.service.d/omarchy-suiplay.conf"
+  install -Dm644 -t "$pkgdir/usr/lib/systemd/user" omarchy-suiplay-settings.service
+  ln -s ../omarchy-suiplay-settings.service -t "$pkgdir/usr/lib/systemd/user/graphical-session.target.wants"
   install -Dm644 omarchy-suiplay-fcitx5.conf "$pkgdir/usr/lib/systemd/user/omarchy-fcitx5.service.d/omarchy-suiplay.conf"
   install -Dm644 omarchy-suiplay.gschema.override "$pkgdir/usr/share/glib-2.0/schemas/90_omarchy-suiplay.gschema.override"
   install -Dm644 omarchy-suiplay-shell.hook "$pkgdir/usr/share/libalpm/hooks/omarchy-suiplay-shell.hook"
