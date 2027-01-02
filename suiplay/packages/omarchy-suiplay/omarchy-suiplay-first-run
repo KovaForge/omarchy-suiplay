@@ -35,6 +35,10 @@ PAGE_ID=61998
 GITHUB_ID=61999
 # In memory: the sign-in until the account exists.
 WORK=/run/omarchy-suiplay-first-run
+# Omarchy's questions were chosen. Its setup starts again after a new keyboard
+# layout or a failure, and then must not go back to the phone.
+BY_KEYBOARD=$WORK.keyboard
+[[ ! -e $BY_KEYBOARD ]] || exec "$OWNER" "$@"
 
 wlan() { nmcli -t -f DEVICE,TYPE device status | awk -F: '$2 == "wifi" { print $1; exit }'; }
 online() { curl -fsS --proto =https --max-time 10 -o /dev/null https://api.github.com/zen 2>/dev/null; }
@@ -259,6 +263,9 @@ account() {
 # Omarchy's questions on the keyboard instead, from the start.
 by_keyboard() {
   trap - INT EXIT
+  touch "$BY_KEYBOARD"
+  # The page does not hear Ctrl+C, and only it runs as this account.
+  pkill -KILL -U "$PAGE_ID" || true
   hotspot_down
   rm -rf "$WORK"
   wifi_again || true

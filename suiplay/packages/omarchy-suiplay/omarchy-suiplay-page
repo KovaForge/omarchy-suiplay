@@ -173,13 +173,18 @@ def serve(kind, address, port, choices, output):
             # The first answers count. Anyone after that is told it is over.
             if not once.acquire(blocking=False):
                 return self.reply(409, b"Already answered")
-            self.reply(200, page("<p>Got it. Look at the screen of your SuiPlay.</p>"))
+            # The answers count even when the phone is gone before it hears so.
+            try:
+                self.reply(200, page("<p>Got it. Look at the screen of your SuiPlay.</p>"))
+            except OSError:
+                pass
             output.write("".join(f"{k}={v}\0" for k, v in answers.items()).encode())
             output.flush()
             threading.Thread(target=self.server.shutdown).start()
 
     class Server(ThreadingHTTPServer):
-        daemon_threads = False
+        # A browser can hold a second, silent connection open. Do not wait for it.
+        daemon_threads = True
 
         def handle_error(self, request, client_address):
             pass

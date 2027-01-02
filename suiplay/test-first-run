@@ -79,6 +79,24 @@ wait "$server"
   fail "the account answers" "$(tr '\0' '|' <"$tmp/answers")"
 pass "the account page checks the name, the password and the time zone"
 
+serve start '{"token":"'$token'","error":"","wifi":false,"networks":[]}'
+# One connection that says nothing, and one that is reset right after the form.
+timeout 10 python3 -I - "$port" "$token" "$server" <<'PY' || fail "a lost connection keeps the page from ending"
+import os, socket, struct, sys, time
+port, token, server = int(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+silent = socket.create_connection(("127.0.0.1", port))
+phone = socket.create_connection(("127.0.0.1", port))
+phone.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))
+phone.sendall(f"POST /{token} HTTP/1.1\r\nContent-Length: 9\r\n\r\ngo=github".encode())
+time.sleep(0.01)
+phone.close()
+while os.path.exists(f"/proc/{server}") and open(f"/proc/{server}/stat").read().split()[2] != "Z":
+    time.sleep(0.1)
+PY
+wait "$server"
+[[ $(tr '\0' '|' <"$tmp/answers") == "github=yes|" ]] || fail "the answers of a lost connection" "$(tr '\0' '|' <"$tmp/answers")"
+pass "the answers arrive when the phone's connection is lost"
+
 # ---------------------------------------------------------- the first start
 
 mkdir -p "$tmp"/{bin,home,nm,run,provisioning}
@@ -90,6 +108,7 @@ stub omarchy-hw-suiplay '[[ ! -e $T/other-machine ]]'
 stub dnsmasq ':'
 stub clear ':'
 stub sleep ':'
+stub pkill 'echo "$*" >>"$T/pkill"'
 stub qrencode 'cat >/dev/null; echo QR'
 stub ufw 'echo "$*" >>"$T/ufw"'
 stub nmcli 'echo "$*" >>"$T/nmcli"
@@ -214,6 +233,10 @@ start
 account_is "typed|typed|||" "Omarchy's questions when the page cannot be used"
 grep -q STOCK-account "$tmp/out" && grep -q STOCK-login-screen "$tmp/out" || fail "Omarchy's own setup, unchanged" "$(<"$tmp/out")"
 [[ ! -e $tmp/nm/run.nmconnection ]] || fail "the hotspot is gone"
+grep -q '61998' "$tmp/pkill" || fail "the page is stopped"
+rm "$tmp/nmcli"
+"$tmp/bin/first-run" >"$tmp/out" 2>&1 || fail "Omarchy's setup starts again" "$(<"$tmp/out")"
+grep -q STOCK-greeter "$tmp/out" && [[ ! -e $tmp/nmcli ]] || fail "it stays with the keyboard" "$(<"$tmp/out")"
 pass "when the phone cannot be used, Omarchy's own questions come"
 
 touch "$tmp/other-machine"
