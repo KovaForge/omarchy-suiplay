@@ -43,7 +43,8 @@ def check_start(form, choices):
         return None, "Pick your Wi-Fi network, or type its name."
     if password and not (8 <= len(password) <= 63 and clean(password)):
         return None, "A Wi-Fi password has 8 to 63 characters. Leave it empty for an open network."
-    answers.update(ssid=ssid, wifi_password=password)
+    # A typed name can belong to a network that does not announce itself.
+    answers.update(ssid=ssid, wifi_password=password, hidden="yes" if form.get("other") else "no")
     return answers, None
 
 

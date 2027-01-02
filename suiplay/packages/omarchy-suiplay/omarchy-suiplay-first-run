@@ -96,9 +96,12 @@ wifi_again() {
   return 1
 }
 
-# wifi_join SSID PASSWORD
+# wifi_join SSID PASSWORD HIDDEN
 wifi_join() {
-  local -a security=()
+  local -a security=() hidden=()
+  # A hidden network is called out by name wherever the device goes, so only a
+  # name that was typed by hand, and may not be broadcast, is saved as one.
+  if [[ $3 == "yes" ]]; then hidden=("hidden=true"); fi
   if [[ -n $2 ]]; then
     local key=wpa-psk
     # A network with only the newer kind of password.
@@ -107,7 +110,7 @@ wifi_join() {
   fi
   install -m 600 /dev/null "$WIFI_FILE" || return 1
   printf '%s\n' "[connection]" "id=suiplay-wifi" "type=wifi" "autoconnect=true" "" \
-    "[wifi]" "mode=infrastructure" "ssid=$(ssid_bytes "$1")" "hidden=true" "" "${security[@]}" \
+    "[wifi]" "mode=infrastructure" "ssid=$(ssid_bytes "$1")" "${hidden[@]}" "" "${security[@]}" \
     "[ipv4]" "method=auto" "" "[ipv6]" "method=auto" >"$WIFI_FILE"
   if nmcli connection load "$WIFI_FILE" >/dev/null && nmcli --wait 45 connection up suiplay-wifi >/dev/null 2>&1; then
     return 0
@@ -211,7 +214,7 @@ connect() {
     if [[ $wifi == "true" && -n ${ANSWER[ssid]:-} ]]; then
       clear
       echo "  Connecting to ${ANSWER[ssid]}..."
-      if ! wifi_join "${ANSWER[ssid]}" "${ANSWER[wifi_password]}"; then
+      if ! wifi_join "${ANSWER[ssid]}" "${ANSWER[wifi_password]}" "${ANSWER[hidden]}"; then
         error="That network did not let the device in. Check the name and password."
         continue
       fi
@@ -289,7 +292,8 @@ user_form() {
   fi
   install -d -m 755 "$WORK" || by_keyboard
   HOTSPOT_NAME=SuiPlay-$(random_hex 2)
-  HOTSPOT_PASSWORD=$(random_hex 6)
+  # 80 bits: what is sent over the hotspot can be recorded and guessed at later.
+  HOTSPOT_PASSWORD=$(random_hex 10)
   TOKEN=$(random_hex 16)
   trap by_keyboard INT
   trap hotspot_down EXIT

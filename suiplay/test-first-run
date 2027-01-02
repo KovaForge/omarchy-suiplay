@@ -52,14 +52,18 @@ expect "too much" "$(status "$url" "other=$(head -c 5000 /dev/zero | tr '\0' a)"
 [[ ! -s "$tmp/answers" ]] || fail "refused answers are not passed on"
 expect "good answers" "$(status "$url" ssid=Home other= wifi_password='se cret=pass' go=github)" 200
 wait "$server"
-[[ $(tr '\0' '|' <"$tmp/answers") == "github=yes|ssid=Home|wifi_password=se cret=pass|" ]] ||
+[[ $(tr '\0' '|' <"$tmp/answers") == "github=yes|ssid=Home|wifi_password=se cret=pass|hidden=no|" ]] ||
   fail "the Wi-Fi answers" "$(tr '\0' '|' <"$tmp/answers")"
 [[ ! -s "$tmp/page.log" ]] || fail "the page logs nothing" "$(<"$tmp/page.log")"
 pass "the first page asks for Wi-Fi, and only with the secret address"
 
+# A connection that sends nothing, as a phone's browser may open one.
 serve start '{"token":"'$token'","error":"","wifi":true,"networks":[]}'
+exec 7<>"/dev/tcp/127.0.0.1/$port"
 expect "going on without GitHub or Wi-Fi" "$(status "$url" go=skip ssid=)" 200
+timeout 10 tail --pid="$server" -f /dev/null || fail "an idle connection keeps the page open"
 wait "$server"
+exec 7>&-
 [[ $(tr '\0' '|' <"$tmp/answers") == "github=no|" ]] || fail "skipped" "$(tr '\0' '|' <"$tmp/answers")"
 pass "the device can be set up without GitHub or Wi-Fi"
 
@@ -193,7 +197,7 @@ account_is() {
 owner_answers=$'username=octo-cat\nfull_name=Octo Cat\npassword=12 34\ntimezone=Europe/London'
 
 rm -f "$tmp/online"
-start $'github=yes\nssid=Home\nwifi_password=wrongpass' $'github=yes\nssid=New:One\nwifi_password=rightpass' "$owner_answers"
+start $'github=yes\nssid=Home\nwifi_password=wrongpass\nhidden=no' $'github=yes\nssid=New:One\nwifi_password=rightpass\nhidden=no' "$owner_answers"
 account_is "octo-cat|12 34|Octo Cat|Europe/London|suiplay" "the account from the phone"
 ! grep -q STOCK "$tmp/out" || fail "Omarchy's own questions were not asked" "$(<"$tmp/out")"
 grep -qF '"networks":["Home","New:One","Open"]' "$tmp/shown" || fail "the networks are listed" "$(<"$tmp/shown")"
@@ -201,6 +205,8 @@ grep -q 'did not let the device in' "$tmp/shown" || fail "a wrong password is sa
 grep -qF '"username":"octo-cat","full_name":"Real Name Jr"' "$tmp/shown" || fail "GitHub's names are suggested" "$(<"$tmp/shown")"
 grep -qx 'ssid=78;101;119;58;79;110;101;' "$tmp/nm/wifi.nmconnection" || fail "the network name" "$(<"$tmp/nm/wifi.nmconnection")"
 grep -qx 'key-mgmt=sae' "$tmp/nm/wifi.nmconnection" || fail "a WPA3-only network"
+! grep -q '^hidden=' "$tmp/nm/wifi.nmconnection" || fail "a network from the list is not hidden"
+grep -qE '^psk=[a-f0-9]{20}$' "$tmp/hotspot-seen" || fail "the hotspot password has 80 bits"
 [[ $(stat -c %a "$tmp/nm/wifi.nmconnection") == 600 ]] || fail "the Wi-Fi password is private"
 grep -qx 'address1=10.42.0.1/24' "$tmp/hotspot-seen" && grep -qx 'proto=rsn' "$tmp/hotspot-seen" || fail "the hotspot" "$(<"$tmp/hotspot-seen")"
 [[ ! -e $tmp/nm/run.nmconnection ]] || fail "the hotspot is gone afterwards"
@@ -221,6 +227,11 @@ account_is "me|1234||UTC|suiplay" "an account without GitHub"
 grep -q 'used by the system' "$tmp/shown" || fail "a taken username is refused"
 [[ ! -e $state/github.json && ! -e $state/offer-settings ]] || fail "nothing from GitHub"
 pass "without GitHub or a network the account is still made"
+
+rm -f "$tmp/online"
+start $'github=no\nssid=Unseen\nwifi_password=rightpass\nhidden=yes' $'username=me\nfull_name=\npassword=1234\ntimezone=UTC'
+grep -qx 'hidden=true' "$tmp/nm/wifi.nmconnection" || fail "a typed name is saved as hidden"
+pass "only a network name typed by hand is saved as hidden"
 
 touch "$tmp/online" "$tmp/known-network" "$tmp/github-fails"
 start $'github=yes' $'github=no' "$owner_answers"
