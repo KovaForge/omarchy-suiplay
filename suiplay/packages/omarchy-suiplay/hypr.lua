@@ -74,6 +74,10 @@ if product == "SuiPlay0X1" then
     end
   end)
 
+  -- Cordial starts full screen and counts as a game, so the screen stays awake.
+  -- Idle is set here too, because Omarchy's rule for the game tag loads earlier.
+  hl.window_rule({ match = { class = "^Cordial$" }, fullscreen = true, tag = "+game", idle_inhibit = "fullscreen" })
+
   -- The on-screen keyboard (squeekboard, namespace "osk") is shown above the lock
   -- screen and takes touches there (2), so the password can be typed. The rule
   -- is Omamobile's.

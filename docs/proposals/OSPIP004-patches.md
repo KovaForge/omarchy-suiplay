@@ -34,7 +34,7 @@ These leave Omarchy's files as they are.
 
 | File | What it changes |
 | --- | --- |
-| `hypr.lua` | Screen and touch rotation, scale, the Quick Access and RC buttons, the keyboard above the lock screen and, while it is up, a full screen app 99.9% opaque, so that Hyprland draws the keyboard over it |
+| `hypr.lua` | Screen and touch rotation, scale, the Quick Access and RC buttons, the keyboard above the lock screen and, while it is up, a full screen app 99.9% opaque, so that Hyprland draws the keyboard over it; Cordial starts full screen, as a game |
 | `omarchy-suiplay-fcitx5.conf` | fcitx5 does not start, because the on-screen keyboard is the one input method |
 | `omarchy-suiplay.gschema.override` | Switches the on-screen keyboard on |
 | `omarchy-suiplay-dpad` and its service | The D-pad types arrow keys, except over a full screen app. With `--pad` it tells the number pad what was pressed |
